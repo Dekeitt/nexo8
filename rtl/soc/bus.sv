@@ -1,0 +1,101 @@
+`timescale 1ns/1ps
+// Nexo8 memory map. Synchronous memory needs one wait cycle, except when the byte
+// is already at its output. ROM: accepting byte n starts reading n+1. RAM: a read
+// brings a 16-bit word, and accepting its odd byte starts reading the next one.
+// So sequential reads do not wait. RAM writes and ready MMIO take one cycle.
+//
+// Only ROM and RAM are read ahead. FF00/FF01 react to the accepted request alone,
+// so speculation has no side effect. Each memory remembers its own address: data
+// accesses to RAM do not disturb the instruction stream from ROM.
+module nexo8_soc_bus #(
+    parameter ROM_FILE = "build/boot.hex",
+    parameter USE_SPRAM = 0,
+    parameter integer CLK_HZ = 12_000_000,
+    parameter integer BAUD = 115_200
+)(
+    input logic clk, rst,
+    input logic valid, wr,
+    input logic [15:0] addr,
+    input logic [7:0] wdata,
+    output logic ready, error,
+    output logic [7:0] rdata,
+    output logic init_done,
+    output wire uart_tx, uart_busy
+);
+    localparam logic [15:0] UART_TX = 16'hff00, UART_STATUS = 16'hff01;
+    logic [11:0] clear_word;
+    // Address of the byte or word now at each memory's output, if any.
+    logic [12:0] rom_held, rom_addr;
+    logic [11:0] ram_held;
+    logic rom_valid, ram_valid;
+    logic rom_en, ram_en, tx_start;
+    logic [11:0] ram_addr;
+    logic [1:0] ram_we;
+    logic [15:0] ram_d;
+    wire [7:0] rom_q;
+    wire [15:0] ram_q;
+    wire select_rom = addr[15:13] == 3'b000;
+    wire select_ram = addr[15:13] == 3'b001;
+    wire rom_hit = rom_valid && rom_held == addr[12:0];
+    wire ram_hit = ram_valid && ram_held == addr[12:1];
+
+    nexo8_rom #(.ROM_FILE(ROM_FILE)) rom (
+        .clk(clk), .en(rom_en), .addr(rom_addr), .q(rom_q));
+    nexo8_ram #(.USE_SPRAM(USE_SPRAM)) ram (
+        .clk(clk), .en(ram_en), .addr(ram_addr), .we(ram_we), .d(ram_d), .q(ram_q));
+    nexo8_uart_tx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) uart (
+        .clk(clk), .rst(rst || !init_done), .start(tx_start),
+        .data(wdata), .tx(uart_tx), .busy(uart_busy));
+
+    always_comb begin
+        ready = 1'b0; error = 1'b0;
+        rom_en = 1'b0; ram_en = 1'b0; ram_we = 2'b00;
+        rom_addr = rom_hit ? rom_held + 13'd1 : addr[12:0];
+        ram_addr = (ram_hit && !wr) ? ram_held + 12'd1 : addr[12:1];
+        ram_d = {wdata, wdata};
+        tx_start = 1'b0;
+        if (!rst) begin
+            if (!init_done) begin
+                // Clear exactly 4096 physical words in 4096 cycles.
+                ram_en = 1'b1; ram_addr = clear_word;
+                ram_we = 2'b11; ram_d = 16'h0000;
+            end else if (valid) begin
+                if (select_rom) begin
+                    ready = wr || rom_hit;
+                    error = wr;
+                    rom_en = !wr;
+                end else if (select_ram) begin
+                    ready = wr || ram_hit;
+                    // The other byte of the word needs no new access.
+                    ram_en = wr || !ram_hit || addr[0];
+                    if (wr) ram_we = addr[0] ? 2'b10 : 2'b01;
+                end else if (addr == UART_TX && wr) begin
+                    // Busy = backpressure, not a dropped byte.
+                    ready = !uart_busy;
+                    tx_start = !uart_busy;
+                end else begin
+                    ready = 1'b1;
+                    error = !(addr == UART_STATUS && !wr);
+                end
+            end
+        end
+    end
+    // Independent of ready and error, to keep the data path short.
+    assign rdata = select_rom ? rom_q
+                 : select_ram ? (addr[0] ? ram_q[15:8] : ram_q[7:0])
+                 : {7'b0, !uart_busy};
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            init_done <= 1'b0; clear_word <= 12'h000;
+            rom_valid <= 1'b0; ram_valid <= 1'b0;
+        end else if (!init_done) begin
+            if (clear_word == 12'hfff) init_done <= 1'b1;
+            else clear_word <= clear_word + 12'd1;
+        end else begin
+            if (rom_en) begin rom_held <= rom_addr; rom_valid <= 1'b1; end
+            // The RAM has one port: a write leaves its output undefined.
+            if (ram_en) begin ram_held <= ram_addr; ram_valid <= !wr; end
+        end
+    end
+endmodule

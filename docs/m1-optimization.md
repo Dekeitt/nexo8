@@ -1,56 +1,55 @@
-# Optimización de M1: ALU, solapamiento, memoria y densidad
+# Optimización del núcleo y su memoria
 
-2026-12-30 · [issue #8](https://github.com/Dekeitt/nexo8/issues/8). Línea base: `948bbc5` ([validación M1](m1-validation.md)). La ISA y las salidas de todas las cargas no cambian.
+2026-12-30 · [issue #8](https://github.com/Dekeitt/nexo8/issues/8). Línea base: `5eba211`, el SoC de [M2](m2-validation.md) con la CPU de M1. La ISA v0.1 y las salidas de todas las cargas no cambian.
 
-**Resultado:** la misma tarea tarda entre 2,1 y 2,5 veces menos en iCE40 y entre 1,7 y 1,9 en ECP5, con menos celdas. Son estimaciones de nextpnr, no medidas en placa.
+**Resultado:** la misma tarea tarda la mitad en la iCEBreaker, con menos celdas. Son estimaciones de nextpnr, no medidas en placa.
 
-| CPU + memoria, mediana de 9 semillas | iCE40 HX8K, M1 | iCE40, ahora | ECP5 25F-6, M1 | ECP5, ahora |
+| SoC completo, mediana de 9 semillas | iCEBreaker, M2 | iCEBreaker, ahora | ECP5 25F-6, M2 | ECP5, ahora |
 |---|---:|---:|---:|---:|
-| Celdas | 758 | **678** | 828 | **702** |
-| Fmax estimada (MHz) | 53,6 | **61,3** | **74,1** | 67,3 |
-| boot (µs) | 7,42 | **3,46** | 5,37 | **3,15** |
-| arithmetic256 (µs) | 71,84 | **29,31** | 52,03 | **26,71** |
-| copy256 (µs) | 229,27 | **96,09** | 166,03 | **87,55** |
-| atom (µs) | 273,69 | **121,07** | 198,19 | **110,31** |
+| Celdas | 763 | **706** | **852** | 885 |
+| Fmax estimada (MHz) | 21,0 | **21,6** | **73,8** | 65,3 |
+| boot (µs) | 18,93 | **9,83** | 5,40 | **3,25** |
+| arithmetic256 (µs) | 183,30 | **83,35** | 52,24 | **27,53** |
+| copy256 (µs) | 584,97 | **285,06** | 166,70 | **94,16** |
+| atom (µs) | 698,29 | **345,13** | 199,00 | **114,00** |
 
-"M1" usa BRAM síncrona simple; "ahora", la nueva CPU con lectura adelantada. **En ECP5 el reloj baja un 9 %**: allí toda la ganancia viene de los ciclos.
+Tiempos a la Fmax estimada y sin contar esperas de la UART. A los 12 MHz fijos de la placa la mejora es la de los ciclos: entre 1,9 y 2,1 veces. **En ECP5 el reloj baja un 12 % y el área sube un 4 %**: allí toda la ganancia viene de los ciclos.
+
+El mensaje de arranque real apenas cambia (11.479 → 11.466 ciclos): lo limitan los 115.200 baudios.
 
 ## Decisiones
 
-**1. Un sumador en la ALU.** `a − b` es `a + ~b + 1`, y su acarreo ya es C. La ALU sola pasa de 96 a 66 LUT4; dentro del núcleo M1, de 506 a 489. Aislado en ECP5 no sale a cuenta: el mapeo de M1 con esta ALU ocupa más (828 → 985 celdas), aunque sube el reloj un 4 %. El mismo sumador calcula ahora también INX y la parte baja de la dirección indexada.
+**1. Un sumador en la ALU.** `a − b` es `a + ~b + 1`, y su acarreo ya es C. Por sí solo ahorra 36 celdas en la iCEBreaker y 39 en ECP5 sin cambiar el reloj. El mismo sumador calcula ahora también INX y la parte baja de la dirección indexada.
 
 **2. EXEC solapado con el fetch siguiente.** M1 dejaba el bus libre un ciclo por instrucción. Ahora el resultado se calcula mientras se lee el opcode siguiente. No hacen falta ni vaciado ni adelantamiento de datos: ese fetch siempre es el correcto, y durante él nadie lee A, X, Z ni C. Sin esperas, los ciclos son exactamente las transacciones de bus, y el bus nunca está libre.
 
 **3. Sin cola de prefetch en la CPU.** Consecuencia de lo anterior: con una transacción en curso y el bus siempre ocupado no queda hueco que aprovechar, y cada byte leído de más tras un salto costaría un ciclo. Es el argumento, no una medida: no se ha construido una cola.
 
-**4. Lectura adelantada en la memoria.** Una BRAM síncrona responde un ciclo después, así que cada lectura costaba dos. `rtl/memory.sv` pide el byte `n+1` al entregar el `n`. ROM y RAM llevan su propia cuenta, de modo que guardar en RAM no interrumpe el código en ROM. Solo se adelanta dentro de ROM y RAM: **FF00/FF01 solo ven peticiones reales de la CPU**, y el banco falla si no es así. Una escritura sobre el byte ya adelantado lo invalida.
+**4. Lectura adelantada en el SoC.** La memoria síncrona responde un ciclo después, así que cada lectura costaba dos. `rtl/soc/bus.sv` pide el byte `n+1` de ROM al entregar el `n`. En RAM aprovecha que cada acceso ya trae dos bytes, y pide la palabra siguiente al entregar el impar. ROM y RAM llevan su propia cuenta, de modo que leer o guardar datos en RAM no interrumpe el código en ROM. Solo se adelanta dentro de ROM y RAM: **FF00/FF01 solo ven peticiones reales de la CPU**, y el banco falla si no es así. Escribir en RAM descarta lo adelantado.
 
 **5. Dirección de bus en un registro.** En M1 el cálculo de la dirección iba delante de la memoria en el mismo ciclo. SP se guarda en 14 bits, suficientes para todo valor alcanzable.
 
 ## Ciclos
 
-| Carga | M1, bus ideal | Ahora, bus ideal | M1, BRAM | Ahora, BRAM simple | Ahora, BRAM adelantada |
+| Carga | M2, bus ideal | Ahora, bus ideal | M2, SoC | Nueva CPU, bus de M2 | Ahora, SoC |
 |---|---:|---:|---:|---:|---:|
 | boot | 234 | 175 | 398 | 339 | **212** |
 | arithmetic256 | 2.312 | 1.541 | 3.853 | 3.082 | **1.797** |
-| copy256 | 7.429 | 5.379 | 12.296 | 10.246 | **5.891** |
-| atom | 8.793 | 6.537 | 14.678 | 12.422 | **7.423** |
+| copy256 | 7.429 | 5.379 | 12.296 | 10.246 | **6.146** |
+| atom | 8.793 | 6.537 | 14.678 | 12.422 | **7.441** |
 
 Con las esperas pseudoaleatorias de M1 (WAIT=3 / WAIT=7) y las mismas semillas: boot 438 / 785, arithmetic256 3.853 / 6.938, copy256 13.447 / 24.202. Los ciclos de espera no cambian; desaparecen los internos.
 
-## Coste de la traza
+## Área del núcleo y coste de la traza
 
-Conectar los puertos de retiro cuesta 41 celdas en iCE40 (6 %) y 54 en ECP5 (8 %). El efecto en el reloj queda dentro de la dispersión entre semillas. Basta con no conectarlos para que la síntesis los elimine: no hay dos versiones del núcleo.
-
-## Área del núcleo
-
-| Con todos los puertos | Celdas genéricas | LUT4 iCE40 | FF iCE40 |
+| Yosys 0.33, `-flatten` | Celdas genéricas | LUT4 UP5K | FF UP5K |
 |---|---:|---:|---:|
-| M1 | 1.536 | 506 | 142 |
-| M1 + sumador compartido | 1.468 | 489 | 142 |
-| Ahora | 1.428 | 468 | 147 |
+| M2 | 1.486 | 502 | 101 |
+| M2, con puertos de retiro | 1.536 | 511 | 142 |
+| Ahora | 1.324 | 435 | 106 |
+| Ahora, con puertos de retiro | 1.428 | 470 | 147 |
 
-Yosys 0.33 con `-flatten`; por eso M1 no da las 1.567 celdas publicadas con Yosys 0.52 y jerarquía.
+La traza cuesta 35 LUT4 y 41 FF. El SoC no la conecta y la síntesis la elimina: no hay dos versiones del núcleo.
 
 ## Densidad con código real
 
@@ -81,6 +80,8 @@ No se cambia la ISA. Es una sola carga y el port no está optimizado a fondo; ha
 
 ## Probado y descartado
 
+Cifras de un arnés CPU + BRAM anterior a integrar M2; valen para comparar entre sí, no con las tablas de arriba.
+
 | Idea | Resultado |
 |---|---|
 | Ejecutar en el mismo flanco que acepta el último byte | Mismos ciclos, pero la ALU queda detrás de la BRAM: ECP5 cae a 56 MHz |
@@ -93,8 +94,9 @@ De [dekeOS](https://github.com/Dekeitt/DekeOS) y [NanoOS](https://github.com/Dek
 ## Verificación
 
 - 786.432 vectores de ALU, y equivalencia con la ALU de M1 demostrada por SAT para toda entrada.
-- 390 simulaciones comparadas evento a evento con el emulador: 65 programas; bus ideal con esperas 0/3/7, BRAM simple y BRAM adelantada con la UART libre y ocupada. 27/27 opcodes.
+- 325 simulaciones comparadas evento a evento con el emulador: 65 programas; bus ideal con esperas 0/3/7, y el bus del SoC con RAM portable y con SPRAM. 27/27 opcodes.
 - Invariantes demostrados por inducción para cualquier comportamiento del bus: límites de pila, dirección registrada y petición estable en espera. No es una prueba completa de la CPU.
+- Pruebas del SoC de M2 completas: toda la RAM, permisos, UART por el pin y placa. El banco exige ahora la latencia exacta de cada lectura.
 - Reset con escritura pendiente y desde HALT. 19 pruebas de Python.
 - Pruebas de mutación manuales: se rompió el diseño a propósito para confirmar que las pruebas fallan.
 
@@ -110,6 +112,6 @@ Herramientas: Yosys 0.33, Icarus 12.0, nextpnr 0.6. Las pruebas formales pasan t
 
 ## Límites
 
-- Fmax es una estimación de la herramienta, con una dispersión de ±5–8 % entre semillas. No hay placa elegida ni restricciones de pines.
-- **Energía sin medir.** Menos ciclos y las mismas transacciones apuntan a menos energía por tarea, pero la lectura adelantada hace accesos de BRAM que luego no se usan.
-- La comparación con M1 usa el esclavo de memoria escrito aquí; M1 no tenía ninguno.
+- Fmax es una estimación de la herramienta, con una dispersión entre semillas de ±3 % en UP5K y ±5 % en ECP5. ECP5 va sin restricciones de pines.
+- El camino crítico está cerca de 46 ns en UP5K: sobra para 12 MHz, pero queda trabajo si se quiere subir el reloj.
+- **Energía sin medir.** Menos ciclos y las mismas transacciones apuntan a menos energía por tarea, pero la lectura adelantada hace accesos de memoria que luego no se usan.

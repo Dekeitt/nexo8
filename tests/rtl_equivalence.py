@@ -1,7 +1,7 @@
 """Differential verification of Nexo8 RTL against its Python ISA reference.
 
 Runs exact, ordered bus/retirement/fault comparison at configurable wait states
-on an ideal bus, and again with the CPU attached to the real block-RAM slave.
+on an ideal bus, and again on the SoC's bus with portable RAM and with SPRAM.
 Use --reference-only to validate the generated programs without an HDL simulator.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -233,20 +233,29 @@ def compare(name, expected, actual):
                          f"lengths: {len(want)}, {len(actual)}")
 
 
-def build(directory, sources=("rtl/alu.sv", "rtl/cpu.sv")):
-    """Compile the ideal-bus bench and the real memory without/with read-ahead."""
-    benches = {}
-    for name, top, extra in (("bus", "tb_cpu", []),
-                             ("block", "tb_system", ["-Ptb_system.READ_AHEAD=0"]),
-                             ("ahead", "tb_system", ["-Ptb_system.READ_AHEAD=1"])):
-        benches[name] = Path(directory) / f"{name}.vvp"
-        memory = ["rtl/memory.sv"] if top == "tb_system" else []
-        proc = subprocess.run(["iverilog", "-g2012", "-s", top, *extra,
-                               "-o", str(benches[name]), *map(str, sources), *memory,
-                               f"rtl/{top}.sv"], cwd=ROOT, capture_output=True, text=True)
-        if proc.returncode:
-            raise AssertionError(proc.stderr)
-    return benches
+SOC = ("rtl/soc/uart_tx.sv", "rtl/soc/memory.sv", "rtl/soc/bus.sv")
+
+
+def build(directory, core=("rtl/alu.sv", "rtl/cpu.sv")):
+    """Compile the ideal-bus bench."""
+    executable = Path(directory) / "bus.vvp"
+    iverilog("tb_cpu", executable, *core, "rtl/tb_cpu.sv")
+    return executable
+
+
+def build_soc(executable, rom_file, spram=0, core=("rtl/alu.sv", "rtl/cpu.sv"), soc=SOC):
+    """Compile the SoC bench. The ROM image is a parameter, hence fixed here."""
+    iverilog("tb_system", executable, f'-Ptb_system.ROM_FILE="{rom_file}"',
+             f"-Ptb_system.USE_SPRAM={spram}", *core, *soc,
+             "rtl/soc/tb_spram_model.sv", "rtl/tb_system.sv")
+    return executable
+
+
+def iverilog(top, executable, *arguments):
+    proc = subprocess.run(["iverilog", "-g2012", "-s", top, "-o", str(executable),
+                           *map(str, arguments)], cwd=ROOT, capture_output=True, text=True)
+    if proc.returncode:
+        raise AssertionError(proc.stderr)
 
 
 def main():
@@ -263,7 +272,7 @@ def main():
     bus_seed = 0
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        benches = {} if args.reference_only else build(tmp)
+        ideal = None if args.reference_only else build(tmp)
         for name, rom, should_fault in workloads():
             expected, cpu, tested = reference(rom)
             coverage |= tested
@@ -286,13 +295,14 @@ def main():
             for wait in args.wait:
                 bus_seed += 1
                 jobs.append(("bus", name, rom_file, wait, bus_seed, expected, cpu))
-            # Here WAIT is how long the UART stays busy; 40 outlasts the boot loop.
-            for bench, wait in (("block", 0), ("ahead", 0), ("ahead", 40)):
-                jobs.append((bench, name, rom_file, wait, bus_seed, expected, cpu))
+            for bench in ("sram", "spram"):
+                jobs.append((bench, name, rom_file, 0, 1, expected, cpu))
 
         def run(job):
             bench, name, rom_file, wait, seed, expected, cpu = job
-            actual, stats = simulate(benches[bench], rom_file, wait, seed)
+            executable = ideal if bench == "bus" else build_soc(
+                tmp / f"{bench}-{name}.vvp", rom_file, int(bench == "spram"))
+            actual, stats = simulate(executable, rom_file, wait, seed)
             label = f"{bench}/{name}/wait={wait}"
             compare(label, expected, actual)
             cycles, retired, reads, writes, stalls, idle = stats
@@ -302,7 +312,7 @@ def main():
             assert idle == 0, f"{label}: the core left the bus idle"
             if bench == "bus" and wait == 0:
                 assert stalls == 0, f"{label}: unexpected stalls"
-            if bench == "ahead" and name == "straight-line":
+            if bench != "bus" and name == "straight-line":
                 assert stalls == 1, f"{label}: read-ahead lost the stream"
             return (f"PASS {bench:5} {name:16} wait={wait:2} cycles={cycles:7} "
                     f"retired={retired:6} rd={reads:6} wr={writes:5} stalls={stalls:6}")

@@ -45,7 +45,7 @@ Estados de control: FETCH, IMM8, IMM16_LO, IMM16_HI, MEM_READ, MEM_WRITE, PUSH_A
 
 Una transferencia acontece exclusivamente en flanco de subida con valid y ready altos y sin error. Si error y ambos altos, la transacción falla sin efecto de lectura/escritura y se emite fault. El master conserva petición y payload estables mientras no se acepte; puede emitir otra petición en el ciclo inmediatamente siguiente a una aceptación. El slave con BRAM síncrona puede capturar la petición y devolver ready después de disponer de datos: no debe repetir una escritura en un ciclo de espera. No existe timeout integrado; el árbitro/slave y, eventualmente, watchdog de SoC deben garantizar progreso.
 
-Reset cancela una solicitud aún no aceptada; slave/árbitro debe compartir reset o cancelar correctamente la petición. Una transacción aceptada anteriormente no se revierte. Sin reset, HALT y fault no generan accesos. ROM/RAM/MMIO reales y permisos son responsabilidad del bus slave en M2; el testbench los modela.
+Reset cancela una solicitud aún no aceptada; slave/árbitro debe compartir reset o cancelar correctamente la petición. Una transacción aceptada anteriormente no se revierte. Sin reset, HALT y fault no generan accesos. ROM/RAM/MMIO y permisos son responsabilidad del bus del SoC.
 
 ## Retiro y fallos
 
@@ -55,14 +55,14 @@ retire_valid dura un ciclo tras aceptarse el último byte de cada instrucción, 
 
 Un ciclo por transacción de bus: NOP/INX/HLT=1, LDI/ADD=2, JMP/JZ=3 (tomado o no), LDA/STA=4, PUSH/POP=2, CALL=5, RET=3. No representan tiempos físicos ni Fmax.
 
-Con `rtl/memory.sv` (BRAM síncrona con lectura adelantada) se añade un ciclo a cada lectura que no siga a la anterior en su bloque: el destino de un salto o retorno, un dato no consecutivo, y el primer fetch tras leer un dato del mismo bloque que el código. Escrituras y fetch secuencial no esperan.
+En el [SoC](soc-m2.md) se añade un ciclo a cada lectura que no siga a la anterior en su memoria: el destino de un salto o retorno, un dato no consecutivo, y el primer fetch tras acceder a un dato de la misma memoria que el código. Escrituras y fetch secuencial no esperan.
 
-Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (incluye fetches y UART); 175 ciclos sin espera (234 en M1) y 212 con BRAM adelantada.
+Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (incluye fetches y UART); 175 ciclos sin espera (234 en M1) y 212 en el SoC, sin contar la UART.
 
 ## Verificación
 
 `tests/rtl_equivalence.py`: genera binarios y una traza independiente del modelo Python, ejecuta la misma ROM en el testbench con esperas pseudoaleatorias, compara en orden cada lectura, escritura, error, instrucción retirada, registros/flags/PC/SP y contadores. Cobertura funcional 27/27 opcodes por retiro, no equivalencia formal exhaustiva. Casos: saltos tomados/no tomados, overflow y underflow de pila, llamadas anidadas, aritmética en límite, código en RAM, MMIO, direcciones inválidas, programas aleatorios con semilla fija. Además, test de reset durante escritura detenida y desde HALT, y banco exhaustivo de ALU (786.432 combinaciones).
 
-`tests/formal.sh` demuestra por inducción los invariantes de pila, dirección y handshake, y la equivalencia de la ALU con la de M1. Las mismas trazas se comparan también con la memoria real.
+`tests/formal.sh` demuestra por inducción los invariantes de pila, dirección y handshake, y la equivalencia de la ALU con la de M1. Las mismas trazas se comparan también con la CPU en el bus del SoC.
 
-Siguientes pasos: test de fallos externos adicionales, cobertura de transiciones de FSM y temporización con las restricciones de la placa cuando se elija.
+Siguientes pasos: test de fallos externos adicionales, cobertura de transiciones de FSM y medición en placa.

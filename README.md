@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M1** · especificación de ISA, emulador funcional, ensamblador, firmware de demostración y núcleo CPU en SystemVerilog con sus bancos de pruebas. Cada transacción de bus es un ciclo y no hay ciclos muertos; con memoria BRAM, las cargas de prueba tardan entre 1,7 y 2,5 veces menos que en el primer núcleo, según estimaciones de FPGA ([medidas y límites](docs/m1-optimization.md)). La demo no es todavía un sistema operativo. La validación RTL y síntesis genérica han pasado en CI ([resultados M1](docs/m1-validation.md)). No hay placa, CPU física, GPU ni métricas de energía/timing físico.
+**v0.1 experimental / M2** · CPU validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker con bitstream generado y timing verificado por herramientas ([resultados M2](docs/m2-validation.md)). Sin ciclos muertos y con lectura adelantada, las cargas de prueba tardan la mitad que en la primera versión del SoC ([medidas](docs/m1-optimization.md)). La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
 
 ## Prueba rápida
 
@@ -30,6 +30,17 @@ python3 benchmarks/run.py
 ```
 
 La demo imprime `NEXO8 BOOT` por la UART virtual y se detiene. Los contadores son de instrucciones retiradas y transacciones de bus, no ciclos reales ni vatios.
+
+### Validación y compilación FPGA
+
+Con Icarus Verilog, Yosys, nextpnr-ice40 y IceStorm instalados:
+
+```sh
+make test-soc
+make fpga
+```
+
+Consulta [instrucciones de la placa](hardware/icebreaker/README.md) y el contrato [SoC M2](docs/soc-m2.md).
 
 ## Diseño
 
@@ -55,6 +66,7 @@ flowchart TD
 | Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
 | Optimización del núcleo, memoria y densidad de la ISA | [Resultados de la issue #8](docs/m1-optimization.md) |
 | Resultados de M1 | [Validación y ciclos medidos](docs/m1-validation.md) |
+| SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) · [validación](docs/m2-validation.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |
 
 ## Licencia y decisiones
