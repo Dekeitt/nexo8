@@ -53,7 +53,7 @@ retire_valid dura un ciclo tras completarse cada instrucción, incluido HLT; ret
 
 Un ciclo por byte de fetch, un ciclo de EXEC en cada instrucción, y un ciclo por cada acceso adicional. Ejemplo: NOP/HLT=2, LDI/ADD=3, JMP/JZ=4, LDA/STA=5, PUSH/POP=3, CALL=6, RET=4. BRAM síncrona y arbitraje añaden espera, por lo que estos no representan tiempos físicos ni Fmax. Prefetch/pipeline son variantes posteriores.
 
-Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (incluye fetches y UART); 234 ciclos esperados sin espera (sumar un EXEC por instrucción). Medir esa predicción en simulación y conservar resultados como baseline.
+Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (incluye fetches y UART); 234 ciclos esperados sin espera (sumar un EXEC por instrucción), confirmados en [la simulación M1](m1-validation.md).
 
 ## Verificación
 
