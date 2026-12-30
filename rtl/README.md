@@ -26,4 +26,4 @@ vvp reset.vvp
 yosys -p 'read_verilog -sv rtl/alu.sv rtl/cpu.sv; synth -top nexo8_cpu; check -assert; stat'
 ```
 
-Los bancos no sintetizables quedan fuera del diseño. La síntesis genérica no da área FPGA, frecuencia física, consumo ni certifica timing. La CPU es una línea base, no el diseño optimizado definitivo. El SoC real (memoria/ROM/UART/FPGA) corresponde a M2.
+Los bancos no sintetizables quedan fuera del diseño. La síntesis genérica no da área FPGA, frecuencia física, consumo ni certifica timing. La CPU es una línea base, no el diseño optimizado definitivo. El SoC M2 implementa memoria, ROM, UART y reset en `rtl/soc/`; consulta [contrato SoC](../docs/soc-m2.md), [validación](../docs/m2-validation.md) y [FPGA](../hardware/icebreaker/README.md).
