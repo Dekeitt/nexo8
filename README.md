@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M1** · especificación de ISA, emulador funcional, ensamblador, firmware de demostración y núcleo CPU multiciclo en SystemVerilog con sus bancos de pruebas. La demo no es todavía un sistema operativo. La validación RTL y síntesis genérica han pasado en CI ([resultados M1](docs/m1-validation.md)). No hay placa, CPU física, GPU ni métricas de energía/timing físico.
+**v0.1 experimental / M1** · especificación de ISA, emulador funcional, ensamblador, firmware de demostración y núcleo CPU en SystemVerilog con sus bancos de pruebas. Cada transacción de bus es un ciclo y no hay ciclos muertos; con memoria BRAM, las cargas de prueba tardan entre 1,7 y 2,5 veces menos que en el primer núcleo, según estimaciones de FPGA ([medidas y límites](docs/m1-optimization.md)). La demo no es todavía un sistema operativo. La validación RTL y síntesis genérica han pasado en CI ([resultados M1](docs/m1-validation.md)). No hay placa, CPU física, GPU ni métricas de energía/timing físico.
 
 ## Prueba rápida
 
@@ -53,6 +53,7 @@ flowchart TD
 | Fases y criterios de aceptación | [Hoja de ruta](docs/roadmap.md) |
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |
 | Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
+| Optimización del núcleo, memoria y densidad de la ISA | [Resultados de la issue #8](docs/m1-optimization.md) |
 | Resultados de M1 | [Validación y ciclos medidos](docs/m1-validation.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |
 

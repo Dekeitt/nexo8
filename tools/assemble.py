@@ -1,4 +1,4 @@
-"""Tiny two-pass assembler: labels, decimal/hex/binary integers and byte data."""
+"""Tiny two-pass assembler: labels, NAME = number, integers and byte data."""
 import argparse
 import ast
 from pathlib import Path
@@ -11,9 +11,14 @@ if __package__ in (None, ""):
 from emulator.nexo8 import ISA, ROM_SIZE
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+EQUATE = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*([0-9]\w*)")
 
 
 def assemble(source: str) -> bytes:
+    return assemble_with_labels(source)[0]
+
+
+def assemble_with_labels(source: str) -> tuple[bytes, dict]:
     labels = {}
     records = []
     pc = 0
@@ -32,6 +37,16 @@ def assemble(source: str) -> bytes:
                 break
         line = line.strip()
         if not line:
+            continue
+        equate = EQUATE.fullmatch(line)
+        if equate:
+            name = equate.group(1).lower()
+            if name in labels:
+                raise ValueError(f"line {lineno}: duplicate label {name}")
+            try:
+                labels[name] = int(equate.group(2), 0)
+            except ValueError as e:
+                raise ValueError(f"line {lineno}: {e}") from e
             continue
         label = re.match(r"^([A-Za-z_][A-Za-z_0-9]*):", line)
         if label:
@@ -96,7 +111,7 @@ def assemble(source: str) -> bytes:
                     image.extend(number(arg, width))
         except ValueError as e:
             raise ValueError(f"line {lineno}: {e}") from e
-    return bytes(image)
+    return bytes(image), labels
 
 
 def main():

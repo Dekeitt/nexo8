@@ -34,4 +34,4 @@ Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) 
 
 Solo se modifican los indicadores indicados. Incremento y copias no modifican C. push decrementa SP antes de almacenar; pop lee y luego incrementa SP. El emulador avanza PC tras cada byte recuperado. Opcode desconocido es error, no NOP silencioso.
 
-La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye interrupciones, acceso indirecto, instrucciones de ALU con memoria/registros ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA.
+La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye interrupciones, acceso indirecto, instrucciones de ALU con memoria/registros ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA. Primeras mediciones: [densidad con código real](m1-optimization.md#densidad-con-código-real).
