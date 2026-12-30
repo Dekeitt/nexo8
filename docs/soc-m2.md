@@ -39,7 +39,7 @@ La RAM SPRAM no tiene inicialización por bitstream. Un scrub explícito pone a 
 
 El emulador funcional M0/M1 trata FF01 como siempre disponible; es deliberadamente no temporizado. El SoC sí modela y prueba busy; firmware que dependa de observar ese estado debe validarse en RTL.
 
-## Verificación prevista
+## Verificación implementada
 
 - Ejecutar el mismo hello.bin en CPU+ROM+RAM+UART y decodificar el pin serie de salida, no la señal interna.
 - Diagnóstico de memoria y MMIO, código desde RAM, errores de permisos y fallos de CPU.
@@ -47,5 +47,7 @@ El emulador funcional M0/M1 trata FF01 como siempre disponible; es deliberadamen
 - Probar UART para los 256 bytes posibles, duración 8N1 y reinicio; comprobar arranque del wrapper de placa sin reset externo, botón y LEDs.
 - Ejecutar cada caso con RAM portable y un modelo normal-mode independiente de la interfaz SPRAM (no modelo físico del fabricante).
 - Ejecutar síntesis para UP5K, colocación/ruteo con PCF, clock constraint 12 MHz y generación de bitstream. Conservar resultados y versiones reproducibles. Ver [objetivo iCEBreaker](../hardware/icebreaker/README.md).
+
+Resultados: [validación M2 y bitstream](m2-validation.md).
 
 Pendiente de hardware real: comprobar memoria física, programar placa, confirmar texto/diagnóstico, medir energía, latencia y condiciones de reloj. No se puede afirmar Fmax física real, consumo o compatibilidad de una placa específica desde la simulación.

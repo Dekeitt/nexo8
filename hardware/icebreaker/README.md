@@ -32,7 +32,7 @@ make test-soc
 make fpga
 ```
 
-Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `build/synthesis.log` y `build/place-route.log`. No se permite ignorar fallos de timing. `make fpga FIRMWARE=firmware/soc_selftest.asm` recompila con el diagnóstico de SRAM y UART (122 B, salida OK seguida de LF en el SoC real; no en emulador M0, que no modela busy).
+Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `build/synthesis.log` y `build/place-route.log`. No se permite ignorar fallos de timing. [Artefacto y resultados verificados en CI](../../docs/m2-validation.md). `make fpga FIRMWARE=firmware/soc_selftest.asm` recompila con el diagnóstico de SRAM y UART (122 B, salida OK seguida de LF en el SoC real; no en emulador M0, que no modela busy).
 
 ## Prueba física (pendiente)
 

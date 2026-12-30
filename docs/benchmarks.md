@@ -29,3 +29,7 @@ Medido ejecutando `python3 benchmarks/run.py` con Python 3.12.16; las tres carga
 ## Línea base RTL M1
 
 La validación diferencial registra ciclos, esperas, instrucciones y transacciones de bus reales de la simulación. Consultar [resultados M1](m1-validation.md) para el arranque a 234 ciclos sin espera y los demás perfiles; no son mediciones de potencia ni timing físico.
+
+## Línea base SoC M2
+
+[Validación M2](m2-validation.md): el boot SoC tiene 4096 ciclos de scrub y 11479 hasta el fin de UART, 59 instrucciones retiradas y 10234 esperas; colocación/ruteo iCE40UP5K: 730 celdas lógicas, 16 EBR, 1 SPRAM y Fmax estimada 22,84 MHz (constraint 12 MHz). Resultados de simulación/EDA, todavía sin medición física.

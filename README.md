@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M2** · CPU multiciclo validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker y flujo reproducible de síntesis, ruteo y bitstream. La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
+**v0.1 experimental / M2** · CPU multiciclo validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker con bitstream generado y timing verificado por herramientas ([resultados M2](docs/m2-validation.md)). La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
 
 ## Prueba rápida
 
@@ -65,7 +65,7 @@ flowchart TD
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |
 | Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
 | Resultados de M1 | [Validación y ciclos medidos](docs/m1-validation.md) |
-| SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) |
+| SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) · [validación](docs/m2-validation.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |
 
 ## Licencia y decisiones
