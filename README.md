@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental** · especificación inicial, emulador funcional, ensamblador básico, pruebas y firmware de demostración. La demo no es todavía un sistema operativo. El RTL inicial solo implementa la ALU, pendiente de validación con simulador HDL. No hay placa, CPU física ni GPU implementadas.
+**v0.1 experimental / M1** · especificación de ISA, emulador funcional, ensamblador, firmware de demostración y núcleo CPU multiciclo en SystemVerilog con sus bancos de pruebas. La demo no es todavía un sistema operativo. La validación RTL y síntesis genérica se ejecutan en CI. No hay placa, CPU física, GPU ni métricas de energía/timing físico.
 
 ## Prueba rápida
 
@@ -51,7 +51,8 @@ flowchart TD
 | Sistema operativo y ABI | [NexoOS](os/README.md) |
 | Métricas y metodología | [Rendimiento](docs/benchmarks.md) |
 | Fases y criterios de aceptación | [Hoja de ruta](docs/roadmap.md) |
-| Primer hardware | [ALU RTL](rtl/README.md) |
+| Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |
+| Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |
 
 ## Licencia y decisiones

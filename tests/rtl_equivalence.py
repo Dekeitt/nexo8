@@ -1,0 +1,265 @@
+"""Differential verification of Nexo8 RTL against its Python ISA reference.
+
+Runs exact, ordered bus/retirement/fault comparison at configurable wait states.
+Use --reference-only to validate the generated programs without an HDL simulator.
+"""
+from pathlib import Path
+import argparse
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from emulator.nexo8 import Bus, CPU, Fault, ISA, ROM_SIZE
+from tools.assemble import assemble
+
+
+class TraceBus(Bus):
+    def __init__(self, rom):
+        super().__init__(rom)
+        self.events = []
+
+    def read(self, address):
+        try:
+            value = super().read(address)
+        except Fault:
+            self.events.append(f"E R {address:04x}")
+            raise
+        self.events.append(f"B R {address:04x} {value:02x}")
+        return value
+
+    def write(self, address, value):
+        try:
+            super().write(address, value)
+        except Fault:
+            self.events.append(f"E W {address:04x}")
+            raise
+        self.events.append(f"B W {address:04x} {value & 255:02x}")
+
+
+def arch(cpu):
+    return f"{cpu.pc:04x} {cpu.sp:04x} {cpu.a:02x} {cpu.x:02x} {int(cpu.z)} {int(cpu.c)}"
+
+
+def reference(rom):
+    bus = TraceBus(rom)
+    cpu = CPU(bus)
+    names = {code: name for name, (code, _) in ISA.items()}
+    coverage = set()
+    for _ in range(100_000):
+        old_pc = cpu.pc
+        start = len(bus.events)
+        try:
+            cpu.step()
+        except Fault as e:
+            text = str(e)
+            if text.startswith("invalid opcode"):
+                code = 2
+            elif text == "stack overflow":
+                code = 3
+            elif text == "stack underflow":
+                code = 4
+            elif text.startswith(("invalid read", "invalid write")):
+                code = 1
+            else:
+                raise
+            bus.events.append(f"F {code} {arch(cpu)}")
+            break
+        opcode = int(bus.events[start].split()[-1], 16)
+        coverage.add(names[opcode])
+        bus.events.append(
+            f"R {old_pc:04x} {opcode:02x} {arch(cpu)} {int(cpu.halted)}"
+        )
+        if cpu.halted:
+            break
+    else:
+        raise AssertionError("reference did not terminate")
+    return bus.events, cpu, coverage
+
+
+def random_program(seed):
+    rng = random.Random(seed)
+    lines = ["LDX 0", "LDI 0"]
+    for _ in range(80):
+        op = rng.choice(["LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR",
+                         "XOR", "CMP", "INX", "TAX", "TXA", "NOP",
+                         "LDA", "STA", "LDAX", "STAX", "stack", "call"])
+        if op in ("LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR", "XOR", "CMP"):
+            lines.append(f"{op} {rng.randrange(256)}")
+        elif op in ("LDA", "STA", "LDAX", "STAX"):
+            lines.append(f"{op} {rng.randrange(0x2000, 0x2100):#x}")
+        elif op == "stack":
+            lines.extend(["PUSH", f"LDI {rng.randrange(256)}", "POP"])
+        elif op == "call":
+            lines.append("CALL sub")
+        else:
+            lines.append(op)
+    return "\n".join(lines + ["HLT", "sub: PUSH", "XOR 0xff", "POP", "RET"])
+
+
+def workloads():
+    # A branch program exercises taken and untaken cases separately.
+    directed = """
+        NOP
+        LDI 255
+        ADD 1
+        JNZ bad
+        JZ zero
+        JMP bad
+    zero: ADC 7
+        JC bad
+        JNC carryclear
+        JMP bad
+    carryclear: SUB 9
+        JZ bad
+        JNZ nonzero
+        JMP bad
+    nonzero: CMP 255
+        JNC bad
+        JC carryset
+        JMP bad
+    carryset: AND 15
+        OR 128
+        XOR 1
+        TAX
+        TXA
+        LDX 2
+        STAX 0x2000
+        LDI 0
+        LDAX 0x2000
+        STA 0x2100
+        LDA 0x2100
+        CALL routine
+        LDA 0xff01
+        HLT
+    routine: PUSH
+        LDI 33
+        CALL nested
+        POP
+        RET
+    nested: INX
+        RET
+    bad: .byte 0xff
+    """
+    yield "directed", assemble(directed), False
+    yield "boot", assemble((ROOT / "firmware/hello.asm").read_text()), False
+    yield "indexed-wrap", assemble("LDX 1\nLDAX 0xffff\nHLT"), False
+    yield "arithmetic256", assemble("LDI 0\nLDX 0\nloop: ADD 1\nINX\nJNZ loop\nHLT"), False
+    yield "copy256", assemble("LDX 0\nloop: TXA\nSTAX 0x2000\nINX\nJNZ loop\n"
+                              "next: LDAX 0x2000\nSTAX 0x2100\nINX\nJNZ next\nHLT"), False
+    yield "ram-execution", assemble("LDI 1\nSTA 0x2000\nJMP 0x2000"), False
+    yield "illegal", bytes([0xff]), True
+    yield "rom-write", assemble("STA 0"), True
+    yield "unmapped-read", assemble("LDA 0x4000"), True
+    yield "unmapped-fetch", assemble("JMP 0xff02"), True
+    yield "readonly-mmio", assemble("STA 0xff01"), True
+    yield "writeonly-mmio", assemble("LDA 0xff00"), True
+    yield "empty-pop", assemble("POP"), True
+    yield "empty-ret", assemble("RET"), True
+    yield "partial-ret", assemble("PUSH\nRET"), True
+    # 8 KiB valid stack, then one more PUSH must fault without a bus write.
+    yield "stack-overflow", assemble("loop: PUSH\nJMP loop"), True
+    # Fill the stack, free one byte, then CALL (needs two) faults atomically.
+    yield "call-overflow", assemble("LDI 32\nLDX 0\nloop: PUSH\nINX\nJNZ loop\n"
+                                    "SUB 1\nJNZ loop\nPOP\nCALL 0"), True
+    for seed in range(12):
+        yield f"random-{seed:02}", assemble(random_program(seed)), False
+
+
+def write_rom(path, rom):
+    path.write_text("\n".join(f"{n:02x}" for n in rom.ljust(ROM_SIZE, b"\0")) + "\n")
+
+
+def simulate(executable, rom_file, wait, seed):
+    proc = subprocess.run(
+        ["vvp", str(executable), f"+ROM={rom_file}", f"+WAIT={wait}",
+         f"+SEED={seed}", "+LIMIT=1000000"],
+        text=True, capture_output=True, timeout=60, check=False,
+    )
+    if proc.returncode:
+        raise AssertionError(proc.stdout[-4000:] + proc.stderr[-4000:])
+    events, stats = [], None
+    for line in proc.stdout.splitlines():
+        # Ignore simulator notices, never ignore a malformed trace line.
+        if line.startswith(("B ", "E ", "R ", "F ")):
+            events.append(re.sub(r"\s+", " ", line.strip()).upper())
+        elif line.startswith("C "):
+            if stats is not None:
+                raise AssertionError("duplicate counters")
+            stats = tuple(map(int, line.split()[1:]))
+    if stats is None or len(stats) != 6:
+        raise AssertionError("simulation produced no valid counters\n" + proc.stdout[-2000:])
+    return events, stats
+
+
+def compare(name, expected, actual):
+    want = [e.upper() for e in expected]
+    if want == actual:
+        return
+    index = next((i for i, (a, b) in enumerate(zip(want, actual)) if a != b),
+                 min(len(want), len(actual)))
+    raise AssertionError(f"{name}: mismatch at event {index}\n"
+                         f"reference: {want[max(0,index-2):index+3]}\n"
+                         f"RTL:       {actual[max(0,index-2):index+3]}\n"
+                         f"lengths: {len(want)}, {len(actual)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference-only", action="store_true")
+    parser.add_argument("--wait", nargs="+", type=int, default=[0, 3, 7])
+    args = parser.parse_args()
+    if not args.reference_only and not all(shutil.which(x) for x in ("iverilog", "vvp")):
+        parser.error("Icarus Verilog (iverilog + vvp) required")
+    if any(w < 0 or w > 100 for w in args.wait):
+        parser.error("wait must be 0..100")
+    coverage = set()
+    runs = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        executable = tmp / "cpu.vvp"
+        if not args.reference_only:
+            subprocess.run(["iverilog", "-g2012", "-s", "tb_cpu", "-o", str(executable),
+                            "rtl/alu.sv", "rtl/cpu.sv", "rtl/tb_cpu.sv"],
+                           cwd=ROOT, check=True)
+        for name, rom, should_fault in workloads():
+            expected, cpu, tested = reference(rom)
+            coverage |= tested
+            assert expected[-1].startswith("F ") == should_fault, name
+            assert cpu.halted != should_fault, name
+            if name == "directed":
+                assert cpu.a == 1 and cpu.x == 3 and cpu.sp == 0x4000
+                assert cpu.c is True
+            if name == "boot":
+                assert cpu.bus.output == b"NEXO8 BOOT\n"
+            if name == "copy256":
+                assert cpu.bus.ram[256:512] == bytes(range(256))
+            if args.reference_only:
+                print(f"REFERENCE {name}: {cpu.retired} retired, {len(expected)} events")
+                continue
+            rom_file = tmp / "program.hex"
+            write_rom(rom_file, rom)
+            for wait in args.wait:
+                actual, stats = simulate(executable, rom_file, wait, seed=runs+1)
+                compare(f"{name}/wait={wait}", expected, actual)
+                cycles, retired, reads, writes, stalls, idle = stats
+                assert (retired, reads, writes) == (cpu.retired, cpu.bus.reads, cpu.bus.writes)
+                errors = sum(e.startswith("E ") for e in expected)
+                assert cycles == reads + writes + errors + stalls + idle
+                if wait == 0:
+                    assert stalls == 0, f"{name}: unexpected stalls"
+                print(f"PASS {name:16} wait={wait:2} cycles={cycles:7} "
+                      f"retired={retired:6} rd={reads:6} wr={writes:5} stalls={stalls:6}")
+                runs += 1
+    assert coverage == set(ISA), f"missing opcode coverage: {set(ISA)-coverage}"
+    print(f"Opcode retirement coverage: {len(coverage)}/{len(ISA)}")
+    if not args.reference_only:
+        print(f"PASS: {runs} full differential simulations")
+
+
+if __name__ == "__main__":
+    main()
