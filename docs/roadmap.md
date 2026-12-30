@@ -5,7 +5,7 @@
 | M0 | ISA, emulador, assembler, firmware demo | Pruebas automáticas de semántica y arranque UART |
 | M1 ✅ | CPU completa RTL y testbench | Comparación de trazas con emulador, reset, saltos, pila, fallos y ALU exhaustiva: [validado en CI](m1-validation.md) |
 | M2 (digital validado) | SoC FPGA: ROM, SRAM, UART | [CI, bitstream, recursos y timing completados](m2-validation.md); ejecución en placa de desarrollo pendiente |
-| M3 (monitor implementado) | NexoOS y herramientas | Prompt, ABI, carga/ejecución y presupuesto; IRQ/almacenamiento y prueba física pendientes |
+| M3 (monitor implementado) | NexoOS y herramientas | [Prompt, ABI, carga/ejecución y presupuesto validados](m3-validation.md); IRQ/almacenamiento y prueba física pendientes |
 | M4 | DMA/GPU 2D, vídeo y memoria | Salida correcta, throughput y pruebas de contención CPU/vídeo |
 | M5 | PCB personalizada | Esquemático, ERC/DRC, BOM, alimentación/reloj, arranque y mediciones |
 | M6 | Optimización y ASIC exploratorio | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |

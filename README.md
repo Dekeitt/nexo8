@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M3** · CPU multiciclo, SoC RTL con ROM, RAM, UART TX/RX y temporizador, más [NexoOS 0.1](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md). Interrupciones, almacenamiento, multitarea y programación/medición en placa física pendientes.
+**v0.1 experimental / M3** · CPU multiciclo, SoC RTL con ROM, RAM, UART TX/RX y temporizador, más [NexoOS 0.1](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md). Interrupciones, almacenamiento, multitarea y programación/medición en placa física pendientes.
 
 ## Prueba rápida
 
@@ -70,7 +70,7 @@ flowchart TD
 |---|---|
 | CPU y conjunto de instrucciones | [ISA v0.1](docs/isa.md) |
 | SoC, memoria, GPU y PCB | [Arquitectura](docs/architecture.md) |
-| Sistema operativo y ABI | [NexoOS](os/README.md) |
+| Sistema operativo y ABI | [NexoOS](os/README.md) · [Investigación M3](docs/m3-os-research.md) |
 | Métricas y metodología | [Rendimiento](docs/benchmarks.md) |
 | Fases y criterios de aceptación | [Hoja de ruta](docs/roadmap.md) |
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |

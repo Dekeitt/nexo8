@@ -46,6 +46,14 @@ class MonitorTests(unittest.TestCase):
         self.assertIn(b"HELLO APP\r\n",out)
         self.assertEqual(cpu.bus.ram[0x100:0x100+len(APP)],APP)
 
+    def test_maximum_load_and_invalidation(self):
+        image = b"\x36" + bytes(range(254))  # RET followed by arbitrary unused bytes
+        cpu,out = self.execute(b"load\r"+bytes([255])+image+b"run\rload\r\x00run\rhalt\r")
+        self.assertIn(b"READY\r\n\xff"+image+b"\r\nLOADED\r\n",out)
+        self.assertIn(b"ERR length\r\nnexo> run\r\nERR no app\r\n",out)
+        self.assertEqual(cpu.bus.ram[0x100:0x1ff],image)
+        self.assertEqual(cpu.bus.ram[0x1ff],0)
+
     def test_origin(self):
         self.assertEqual(assemble("JMP label\nlabel: RET",origin=0x2100,max_size=255),b"\x30\x03\x21\x36")
         with self.assertRaises(ValueError):
