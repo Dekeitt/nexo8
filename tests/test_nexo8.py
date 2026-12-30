@@ -1,7 +1,9 @@
+from itertools import product
 from pathlib import Path
 import unittest
 
 from emulator.nexo8 import CPU, Bus, Fault, RAM_BASE, RAM_END
+from benchmarks.v01 import lower
 from tools.assemble import assemble, assemble_with_labels
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +39,20 @@ class ReferenceTests(unittest.TestCase):
     def test_logic_preserves_carry(self):
         cpu = run("LDI 255\nADD 1\nOR 7\nAND 3\nXOR 3\nHLT")
         self.assertEqual((cpu.a, cpu.z, cpu.c), (0, True, True))
+
+    def test_memory_operand_equals_immediate(self):
+        values = (0, 1, 2, 0x55, 0x7F, 0x80, 0xAA, 0xFE, 0xFF)
+        for op in ("ADD", "SUB", "AND", "OR", "XOR", "CMP", "ADC"):
+            immediate = assemble(f"{op} 0\nHLT")
+            memory = assemble(f"{op}M 0x2100\nHLT")
+            for a, b, z, c in product(values, values, (False, True), (False, True)):
+                states = []
+                for image in (bytes([immediate[0], b, 1]), memory):
+                    cpu = CPU(Bus(image), a=a, x=9, z=z, c=c)
+                    cpu.bus.ram[0x100] = b
+                    cpu.run()
+                    states.append((cpu.a, cpu.x, cpu.z, cpu.c, cpu.sp, cpu.bus.ram[0x100]))
+                self.assertEqual(*states, (op, a, b, z, c))
 
     def test_indexed(self):
         cpu = run("LDX 5\nLDI 42\nSTAX 0x2000\nLDI 0\nLDAX 0x2000\nHLT")
@@ -119,6 +135,12 @@ class AtomTests(unittest.TestCase):
 
     def test_session_matches_original(self):
         self.assertEqual(self.boot().bus.output, self.SESSION)
+
+    def test_v01_translation_behaves_the_same(self):
+        cpu = CPU(Bus(assemble(lower((ROOT / "firmware/atom.asm").read_text())[0])))
+        cpu.run()
+        self.assertEqual(cpu.bus.output, self.SESSION)
+        self.assertEqual((cpu.retired, cpu.bus.reads + cpu.bus.writes), (2256, 6537))
 
     def test_saved_note_survives_restart(self):
         records = bytes(self.boot(keys=b"e" + self.NOTE + b"\rs").bus.ram[0x100:0x180])

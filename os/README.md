@@ -2,7 +2,7 @@
 
 Nombre de trabajo para un SO mínimo, no un sistema terminado. AtomOS o un equivalente podrá evaluarse como opción si su arquitectura, licencia y necesidades de recursos son compatibles; no se presupone que pueda ejecutarse sin port.
 
-`firmware/atom.asm` es el AtomOS H01 reescrito en ISA v0.1 para medirla: sin UART RX lee un guion en ROM y guarda en RAM. Sirve de referencia para M3, no es el monitor.
+`firmware/atom.asm` es el AtomOS H01 reescrito para medir la ISA: sin UART RX lee un guion en ROM y guarda en RAM. Sirve de referencia para M3, no es el monitor.
 
 ## Contrato inicial
 

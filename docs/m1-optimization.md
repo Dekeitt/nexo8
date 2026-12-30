@@ -1,6 +1,6 @@
 # Optimización del núcleo y su memoria
 
-2026-12-30 · [issue #8](https://github.com/Dekeitt/nexo8/issues/8). Línea base: `5eba211`, el SoC de [M2](m2-validation.md) con la CPU de M1. La ISA v0.1 y las salidas de todas las cargas no cambian.
+2026-12-30 · [issue #8](https://github.com/Dekeitt/nexo8/issues/8). Línea base: `5eba211`, el SoC de [M2](m2-validation.md) con la CPU de M1. La ISA v0.1 y las salidas de todas las cargas no cambian. Estas cifras son anteriores a la [ISA v0.2](memory-alu.md), que suma otra mejora.
 
 **Resultado:** la misma tarea tarda la mitad en la iCEBreaker, con menos celdas. Son estimaciones de nextpnr, no medidas en placa.
 
@@ -53,7 +53,7 @@ La traza cuesta 35 LUT4 y 41 FF. El SoC no la conecta y la síntesis la elimina:
 
 ## Densidad con código real
 
-Nexo8 aún no tiene monitor. Como código real se ha reescrito el [AtomOS H01](https://github.com/Dekeitt/AtomOS) en ISA v0.1 (`firmware/atom.asm`): consola, editor, guardado protegido de dos copias e intérprete. Con las mismas teclas imprime byte a byte lo mismo que la ROM original. Las teclas salen de un guion en ROM, porque no hay UART RX, y los registros están en RAM.
+Nexo8 aún no tiene monitor. Como código real se ha reescrito el [AtomOS H01](https://github.com/Dekeitt/AtomOS) en ISA v0.1 (la actual `firmware/atom.asm` ya usa v0.2): consola, editor, guardado protegido de dos copias e intérprete. Con las mismas teclas imprime byte a byte lo mismo que la ROM original. Las teclas salen de un guion en ROM, porque no hay UART RX, y los registros están en RAM.
 
 | | AtomOS H01, W65C02 | Port, Nexo8 v0.1 |
 |---|---:|---:|
@@ -76,7 +76,7 @@ El W65C02 incluye el sondeo de su ACIA. No es una comparación entre chips.
 - No hay desplazamiento a la derecha: sacar un dígito hexadecimal cuesta un bucle de restas.
 - El direccionamiento indirecto no ha hecho falta: los registros caben en una página y basta X. Un cargador o un sistema de archivos puede cambiarlo.
 
-No se cambia la ISA. Es una sola carga y el port no está optimizado a fondo; hay que repetirlo con el monitor de M3.
+El primer punto se resolvió después en la [ISA v0.2](memory-alu.md). La tabla supone direcciones de un byte en las tres filas; lo implementado usa 16 bits y ahorra algo menos. Es una sola carga y el port no está optimizado a fondo; hay que repetirlo con el monitor de M3.
 
 ## Probado y descartado
 
@@ -97,14 +97,13 @@ De [dekeOS](https://github.com/Dekeitt/DekeOS) y [NanoOS](https://github.com/Dek
 - 325 simulaciones comparadas evento a evento con el emulador: 65 programas; bus ideal con esperas 0/3/7, y el bus del SoC con RAM portable y con SPRAM. 27/27 opcodes.
 - Invariantes demostrados por inducción para cualquier comportamiento del bus: límites de pila, dirección registrada y petición estable en espera. No es una prueba completa de la CPU.
 - Pruebas del SoC de M2 completas: toda la RAM, permisos, UART por el pin y placa. El banco exige ahora la latencia exacta de cada lectura.
-- Reset con escritura pendiente y desde HALT. 19 pruebas de Python.
+- Reset con escritura pendiente y desde HALT. 22 pruebas de Python.
 - Pruebas de mutación manuales: se rompió el diseño a propósito para confirmar que las pruebas fallan.
 
 Los casos nuevos cubren lo que puede romper el adelanto: código que sobrescribe la instrucción siguiente, dato que se escribe tras adelantarse, paso de ROM a RAM y fallo de bus mientras se ejecuta la instrucción anterior.
 
 ```sh
 python3 benchmarks/rtl.py --timing   # ciclos, área y nextpnr; alrededor de 1 minuto con 4 núcleos
-python3 benchmarks/density.py
 tests/formal.sh
 ```
 

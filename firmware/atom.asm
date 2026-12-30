@@ -1,4 +1,4 @@
-; AtomOS H01 (github.com/Dekeitt/AtomOS, src/atom.asm) rewritten for Nexo8 v0.1.
+; AtomOS H01 (github.com/Dekeitt/AtomOS, src/atom.asm) rewritten for Nexo8 v0.2.
 ; It exists to measure the ISA with real operating-system code, not as NexoOS:
 ; there is no UART RX yet, so keys come from a script in ROM, and the two note
 ; records live in RAM instead of NVRAM. Commands, record format, commit order and
@@ -6,34 +6,18 @@
 
 TX = 0xff00
 RECORDS = 0x2100        ; two 64-byte records: a5, generation, length, xor, data
-; v0.1 has no ALU operation between A and memory. Each variable used as a right
-; operand is the immediate byte of a two-instruction routine kept in RAM.
-STUBS = 0x2000
-ADD_PTR = 0x2000
-PTR = 0x2001            ; 00 or 40, the record in use
-XOR_SUM = 0x2003
-SUM = 0x2004
-CMP_COUNT = 0x2006
-COUNT = 0x2007
-CMP_LEN = 0x2009
-LEN = 0x200a
-SUB_GEN = 0x200c
-GEN = 0x200d
-ACTIVE = 0x2010
-ACC = 0x2011
-NEXT_KEY = 0x2012
-TEMP = 0x2013
-INDEX = 0x2014
+PTR = 0x2000            ; 00 or 40, the record in use
+SUM = 0x2001
+COUNT = 0x2002
+LEN = 0x2003
+GEN = 0x2004
+ACTIVE = 0x2005
+ACC = 0x2006
+NEXT_KEY = 0x2007
+TEMP = 0x2008
+INDEX = 0x2009
 NOTE = 0x2020
 
-    LDX 0
-copy_stubs:
-    LDAX stub_image
-    STAX STUBS
-    INX
-    TXA
-    CMP 15
-    JNZ copy_stubs
     LDI 0xff
     STA ACTIVE
     CALL valid
@@ -49,7 +33,7 @@ second:
     JC use_second
     LDX 0x41
     LDAX RECORDS
-    CALL SUB_GEN
+    SUBM GEN
     JZ prompt
     CMP 0x80
     JC prompt
@@ -127,7 +111,7 @@ read:
     LDX 0
 read_next:
     TXA
-    CALL CMP_LEN
+    CMPM LEN
     JZ prompt
     LDAX NOTE
     STA TX
@@ -158,20 +142,20 @@ valid:
     CMP 61
     JC invalid
     STA TEMP
-    CALL XOR_SUM
+    XORM SUM
     STA SUM
     LDA TEMP
     ADD 4
-    CALL ADD_PTR
+    ADDM PTR
     STA COUNT
     INX
     INX
 valid_next:
     TXA
-    CALL CMP_COUNT
+    CMPM COUNT
     JZ valid_sum
     LDAX RECORDS
-    CALL XOR_SUM
+    XORM SUM
     STA SUM
     INX
     JMP valid_next
@@ -180,7 +164,7 @@ valid_sum:
     ADD 3
     TAX
     LDAX RECORDS
-    CALL XOR_SUM
+    XORM SUM
     JNZ invalid
     CMP 0
     RET
@@ -202,11 +186,11 @@ restore:
     LDX 0
 restore_next:
     TXA
-    CALL CMP_LEN
+    CMPM LEN
     JZ restored
     STA INDEX
     ADD 4
-    CALL ADD_PTR
+    ADDM PTR
     TAX
     LDAX RECORDS
     STA TEMP
@@ -237,21 +221,21 @@ save:
     INX
     LDA LEN
     STAX RECORDS
-    CALL XOR_SUM
+    XORM SUM
     STA SUM
     LDX 0
 save_next:
     TXA
-    CALL CMP_LEN
+    CMPM LEN
     JZ save_sum
     STA INDEX
     LDAX NOTE
     STA TEMP
-    CALL XOR_SUM
+    XORM SUM
     STA SUM
     LDA INDEX
     ADD 4
-    CALL ADD_PTR
+    ADDM PTR
     TAX
     LDA TEMP
     STAX RECORDS
@@ -279,7 +263,7 @@ execute:
     LDX 0
 exec_next:
     TXA
-    CALL CMP_LEN
+    CMPM LEN
     JZ exec_done
     LDAX NOTE
     CMP 0x2b
@@ -316,7 +300,7 @@ exec_hex:
     STA INDEX
     LDX 0
     LDA ACC
-shift:                  ; no right shift in v0.1: count sixteens
+shift:                  ; there is no right shift: count sixteens
     CMP 16
     JNC shifted
     SUB 16
@@ -357,8 +341,6 @@ newline:
     RET
 
 code_end:
-stub_image:
-    .byte 0x20,0,0x36,0x24,0,0x36,0x25,0,0x36,0x25,0,0x36,0x21,0,0x36
 help:
     .ascii "e r s x ?"
     .byte 0

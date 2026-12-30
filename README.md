@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M2** · CPU validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker con bitstream generado y timing verificado por herramientas ([resultados M2](docs/m2-validation.md)). Sin ciclos muertos y con lectura adelantada, las cargas de prueba tardan la mitad que en la primera versión del SoC ([medidas](docs/m1-optimization.md)). La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
+**ISA v0.2 experimental / M2** · CPU validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker con bitstream generado y timing verificado por herramientas ([resultados M2](docs/m2-validation.md)). Sin ciclos muertos y con lectura adelantada, las cargas de prueba tardan la mitad que en la primera versión del SoC ([medidas](docs/m1-optimization.md)). La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md). La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
 
 ## Prueba rápida
 
@@ -57,7 +57,7 @@ flowchart TD
 
 | Área | Documentación |
 |---|---|
-| CPU y conjunto de instrucciones | [ISA v0.1](docs/isa.md) |
+| CPU y conjunto de instrucciones | [ISA v0.2](docs/isa.md) |
 | SoC, memoria, GPU y PCB | [Arquitectura](docs/architecture.md) |
 | Sistema operativo y ABI | [NexoOS](os/README.md) |
 | Métricas y metodología | [Rendimiento](docs/benchmarks.md) |

@@ -1,7 +1,7 @@
 # RTL Nexo8
 
 - `alu.sv`: ALU combinacional de 8 bits con un solo sumador, C preservado para AND/OR/XOR, C=sin préstamo para SUB/CMP.
-- `cpu.sv`: núcleo sintetizable de 27 opcodes, un ciclo por transacción de bus, bus valid/ready/error, reset, halt/fault y puertos de retiro.
+- `cpu.sv`: núcleo sintetizable de 34 opcodes, un ciclo por transacción de bus, bus valid/ready/error, reset, halt/fault y puertos de retiro.
 - `soc/`: ROM, RAM, UART TX, bus con lectura adelantada y sus bancos.
 - `tb_alu.sv`: barrido exhaustivo de operandos y carry-in para 6 operaciones (786.432 vectores).
 - `tb_cpu.sv`: memoria y MMIO de simulación, esperas, aserciones de estabilidad, traza verificable.

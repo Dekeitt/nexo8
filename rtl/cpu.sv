@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Nexo8 v0.1, in-order core whose execute step overlaps the next opcode fetch.
+// Nexo8 ISA v0.2, in-order core whose execute step overlaps the next opcode fetch.
 // The bus is never idle: without wait states an instruction takes exactly as many
 // cycles as it makes transfers. That needs no speculation, so there is nothing to
 // flush, and no forwarding: during an opcode fetch nothing reads A, X, Z or C.
@@ -52,7 +52,8 @@ module nexo8_cpu (
             8'h36, 8'h37, 8'h38: operand_bytes = 2'd0;
             8'h10, 8'h13, 8'h20, 8'h21, 8'h22,
             8'h23, 8'h24, 8'h25, 8'h26: operand_bytes = 2'd1;
-            8'h11, 8'h12, 8'h15, 8'h16, 8'h30, 8'h31,
+            8'h11, 8'h12, 8'h15, 8'h16,
+            8'h28, 8'h29, 8'h2a, 8'h2b, 8'h2c, 8'h2d, 8'h2e, 8'h30, 8'h31,
             8'h32, 8'h33, 8'h34, 8'h35: operand_bytes = 2'd2;
             default: operand_bytes = 2'd3;
         endcase
@@ -83,18 +84,18 @@ module nexo8_cpu (
         alu_cin = c_reg;
         if (!executing) begin
             if (opcode == 8'h15 || opcode == 8'h16) alu_a = x_reg;
-        end else case (opcode)
+        end else casez (opcode) // 2x: immediate or, with bit 3, from memory
             8'h14: begin // INX = X + 0 + 1
                 alu_a = x_reg; alu_b = 8'h00; alu_op = ALU_ADC; alu_cin = 1'b1;
             end
             8'h17: begin alu_a = a_reg; alu_b = 8'h00; end
             8'h18: begin alu_a = x_reg; alu_b = 8'h00; end
-            8'h20: alu_a = a_reg;
-            8'h26: begin alu_a = a_reg; alu_op = ALU_ADC; end
-            8'h21, 8'h25: begin alu_a = a_reg; alu_op = ALU_SUB; end
-            8'h22: begin alu_a = a_reg; alu_op = 3'd3; end
-            8'h23: begin alu_a = a_reg; alu_op = ALU_OR; end
-            8'h24: begin alu_a = a_reg; alu_op = 3'd5; end
+            8'b0010_?000: alu_a = a_reg;
+            8'b0010_?110: begin alu_a = a_reg; alu_op = ALU_ADC; end
+            8'b0010_?001, 8'b0010_?101: begin alu_a = a_reg; alu_op = ALU_SUB; end
+            8'b0010_?010: begin alu_a = a_reg; alu_op = 3'd3; end
+            8'b0010_?011: begin alu_a = a_reg; alu_op = ALU_OR; end
+            8'b0010_?100: begin alu_a = a_reg; alu_op = 3'd5; end
             default: begin end // LDI, LDX, LDA, LDAX, POP: 0 + operand
         endcase
     end
@@ -103,7 +104,8 @@ module nexo8_cpu (
 
     logic write_a, write_x, write_c;
     assign write_x = executing && (opcode == 8'h13 || opcode == 8'h14 || opcode == 8'h17);
-    assign write_a = executing && !write_x && opcode != 8'h25; // CMP discards
+    assign write_a = executing && !write_x &&
+                     !(opcode[5] && opcode[2:0] == 3'd5); // CMP and CMPM discard
     assign write_c = executing && opcode[5:4] == 2'b10;
     assign a = write_a ? alu_result : a_reg;
     assign x = write_x ? alu_result : x_reg;
@@ -128,7 +130,7 @@ module nexo8_cpu (
     logic [15:0] pc_step, target, next_addr;
     assign fetching = state == FETCH || state == IMM8 ||
                       state == IMM16_LO || state == IMM16_HI;
-    assign memory_op = !opcode[5];               // among 3-byte instructions
+    assign memory_op = opcode[5:4] != 2'b11;     // among 3-byte instructions
     assign pc_step = pc + {15'd0, fetching};
     // Jump, call, return or data address; only an indexed one can carry.
     assign target = {(state == CALL_LO ? operand[15:8] : bus_rdata) + {7'd0, alu_c},
@@ -244,7 +246,8 @@ module nexo8_cpu (
                     end
                     IMM16_LO: state <= IMM16_HI;
                     IMM16_HI: case (opcode)
-                        8'h11, 8'h15: state <= MEM_READ;
+                        8'h11, 8'h15, 8'h28, 8'h29, 8'h2a, 8'h2b,
+                        8'h2c, 8'h2d, 8'h2e: state <= MEM_READ;
                         8'h12, 8'h16: state <= MEM_WRITE;
                         8'h35: // CALL needs room for both bytes
                             if (stack_free[13:1] == 13'h0000) raise_fault(F_OVERFLOW);

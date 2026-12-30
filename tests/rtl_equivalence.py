@@ -84,16 +84,20 @@ def reference(rom):
     return bus.events, cpu, coverage
 
 
-def random_program(seed):
+MEMORY_ALU = ["ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"]
+
+
+def random_program(seed, memory_alu=False):
     rng = random.Random(seed)
     lines = ["LDX 0", "LDI 0"]
     for _ in range(80):
         op = rng.choice(["LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR",
                          "XOR", "CMP", "INX", "TAX", "TXA", "NOP",
-                         "LDA", "STA", "LDAX", "STAX", "stack", "call"])
+                         "LDA", "STA", "LDAX", "STAX", "stack", "call"]
+                        + MEMORY_ALU * memory_alu)
         if op in ("LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR", "XOR", "CMP"):
             lines.append(f"{op} {rng.randrange(256)}")
-        elif op in ("LDA", "STA", "LDAX", "STAX"):
+        elif op in ("LDA", "STA", "LDAX", "STAX") or op in MEMORY_ALU:
             lines.append(f"{op} {rng.randrange(0x2000, 0x2100):#x}")
         elif op == "stack":
             lines.extend(["PUSH", f"LDI {rng.randrange(256)}", "POP"])
@@ -193,6 +197,20 @@ def workloads():
     yield "straight-line", assemble("NOP\n" * 1000 + "HLT"), False
     for seed in range(12, 40):
         yield f"random-{seed:02}", assemble(random_program(seed)), False
+    # Every memory-operand instruction with RAM, ROM and MMIO operands, on both
+    # results of each flag. Each operand is stored just before it is used.
+    lines = []
+    for op in MEMORY_ALU:
+        for a, b in ((0x5A, 0xA5), (0xA5, 0x5B), (7, 7), (0, 1)):
+            lines += [f"LDI {b}", "STA 0x2345", f"LDI {a}", f"{op} 0x2345", "STA 0x3000",
+                      f"{op} table", f"{op} 0xff01"]
+    yield "memory-alu", assemble("\n".join(lines + ["HLT", "table: .byte 0x81"])), False
+    yield "memory-alu-unmapped", assemble("LDI 5\nADDM 0x4000"), True
+    yield "memory-alu-uart", assemble("LDI 5\nCMPM 0xff00"), True
+    yield "illegal-27", b"\x27", True
+    yield "illegal-2f", b"\x2f", True
+    for seed in range(40, 60):
+        yield f"random-{seed:02}", assemble(random_program(seed, True)), False
 
 
 def write_rom(path, rom):
@@ -285,6 +303,8 @@ def main():
                 assert cpu.bus.output == b"NEXO8 BOOT\n"
             if name == "execute-into-fault":
                 assert cpu.a == 7 and not cpu.z
+            if name.startswith("memory-alu-"):
+                assert cpu.a == 5 and not cpu.z and not cpu.c
             if name == "copy256":
                 assert cpu.bus.ram[256:512] == bytes(range(256))
             if args.reference_only:

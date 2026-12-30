@@ -2,8 +2,10 @@
 
     python3 benchmarks/rtl.py            cycles and area (Icarus, Yosys)
     python3 benchmarks/rtl.py --timing   adds nextpnr estimates (about a minute)
+    python3 benchmarks/rtl.py --baseline REF   compares with another commit
 
-The baseline is read from Git, so a full clone is needed. Timing figures come
+The baseline is read from Git, so a full clone is needed. It predates ISA v0.2:
+it runs the v0.1 translation of Atom, and the current machine runs both. Timing figures come
 from the place-and-route tool's model; nothing has been measured on a board.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -21,10 +23,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import rtl_equivalence as rtl
+from benchmarks.v01 import lower
+from tools.assemble import assemble
 
 BASELINE = "5eba211"  # M2: the M1 core on the first SoC
 CORE = ("rtl/alu.sv", "rtl/cpu.sv")
-PROGRAMS = ("boot", "arithmetic256", "copy256", "atom")
+PROGRAMS = ("boot", "arithmetic256", "copy256", "atom-v01", "atom")
 SEEDS = 9
 # device: synthesis, place and route, cell counter, SPRAM, top, extra sources
 DEVICES = {
@@ -48,6 +52,7 @@ def run(*command):
 
 def cycles(tmp, machines, pool):
     programs = {n: rom for n, rom, _ in rtl.workloads() if n in PROGRAMS}
+    programs["atom-v01"] = assemble(lower((ROOT / "firmware/atom.asm").read_text())[0])
     # Written once: simulations of every machine read these files concurrently.
     for name, rom in programs.items():
         rtl.write_rom(tmp / f"{name}.hex", rom)
@@ -64,12 +69,14 @@ def cycles(tmp, machines, pool):
         return stats[0]
 
     columns = [("ideal", "baseline"), ("ideal", "now")] + [("soc", m) for m in machines]
-    jobs = {(b, m, p): pool.submit(simulate, b, m, p) for b, m in columns for p in PROGRAMS}
+    jobs = {(b, m, p): pool.submit(simulate, b, m, p) for b, m in columns for p in PROGRAMS
+            if p != "atom" or m in ("core", "now")}
     table = {key: job.result() for key, job in jobs.items()}
     print("Cycles. ideal = memory without latency, soc = real memories, UART waits excluded")
     print(f"{'program':15}" + "".join(f"{b + ' ' + m:>15}" for b, m in columns))
     for name in PROGRAMS:
-        print(f"{name:15}" + "".join(f"{table[b, m, name]:15}" for b, m in columns))
+        print(f"{name:15}" + "".join(
+            f"{table.get((b, m, name), 'needs v0.2'):>15}" for b, m in columns))
     return table
 
 
@@ -131,6 +138,7 @@ def timing(tmp, machines, table, pool):
             clock = statistics.median(clocks)
             print(f"{machine:10} {results[0][1]:6} {clock:8.1f} ({clocks[0]:.1f}-{clocks[-1]:.1f})"
                   .ljust(41) + "".join(f"{table['soc', machine, p] / clock:17.2f}"
+                                       if ('soc', machine, p) in table else f"{'-':>17}"
                                        for p in PROGRAMS), flush=True)
 
 
@@ -138,13 +146,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--timing", action="store_true")
+    parser.add_argument("--baseline", default=BASELINE, metavar="REF")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(os.cpu_count()) as pool:
         tmp = Path(directory)
 
         def old(name):
             path = tmp / name.replace("/", "_")
-            path.write_text(run("git", "show", f"{BASELINE}:{name}"))
+            path.write_text(run("git", "show", f"{args.baseline}:{name}"))
             return path
 
         core, soc = [old(n) for n in CORE], [old(n) for n in rtl.SOC]
