@@ -1,0 +1,47 @@
+# Arquitectura experimental v0.1
+
+## Principios
+
+1. Codesarrollar ISA, microarquitectura, interconexión, memoria, aceleradores y SO.
+2. Priorizar rendimiento por energía y área, densidad de código, latencia y determinismo.
+3. Mantener el camino crítico corto y minimizar accesos a memoria antes de añadir complejidad.
+4. Cada optimización debe demostrar equivalencia funcional y una mejora en una carga reproducible.
+
+## CPU
+
+- ALU, registros A y X y bus de datos de 8 bits; PC y SP de 16 bits.
+- Espacio de direcciones plano de 64 KiB, sin MMU en v0.1.
+- ISA original de acumulador, instrucción de 1 a 3 bytes, operandos de 16 bits little-endian.
+- Referencia funcional no temporizada. Primera microarquitectura RTL: máquina de estados fetch/decode/execute con memoria síncrona y protocolo valid/ready.
+- Comparar después implementación multiciclo frente a prefetch y pipeline corto, usando el mismo programa, objetivo FPGA y restricciones temporales.
+- No cachés, ejecución especulativa ni predicción de saltos iniciales. Evaluarlas únicamente si existe una ganancia medible.
+- El ancho de 8 bits no limita los punteros a 256 direcciones, pero los cálculos de más de 8 bits requieren varias operaciones.
+
+## Memoria y mapa de E/S provisional
+
+| Rango | Tamaño | Uso |
+|---|---:|---|
+| 0000–1FFF | 8 KiB | ROM de arranque/firmware, solo lectura |
+| 2000–3FFF | 8 KiB | SRAM de trabajo, compartida en el futuro |
+| 4000–FEFF | 47.75 KiB | Reservado/no mapeado |
+| FF00 | 1 byte | UART TX, escritura |
+| FF01 | 1 byte | UART status, lectura: bit 0 TX listo (siempre 1 en referencia) |
+| FF02–FFFF | 254 bytes | Reservado/no mapeado |
+
+La CPU arranca en 0000, SP=4000 (pila descendente; primer byte en 3FFF). Acceder a direcciones no mapeadas, violar permisos o desbordar la pila provoca error en el simulador.
+
+En FPGA, usar BRAM en primera instancia. La memoria propia significa diseñar su mapa, interfaces, arbitraje, controlador y jerarquía; una celda SRAM/DRAM física propia es una línea de investigación de ASIC distinta que requiere caracterización y fabricación. No partir de DRAM discreta moderna como requisito del MVP.
+
+## SoC y GPU
+
+- E/S por memoria: UART primero; temporizador, GPIO y almacenamiento después.
+- Motor 2D opcional: texto/teselas, paleta y blitter. Primer objetivo propuesto: texto 40×25 con salida por un controlador de vídeo y buffer de 2 KiB (carácter + atributo).
+- Comparar gráficos 1 bpp y tilemaps antes de gastar SRAM en framebuffer completo: 320×200 a 1 bpp consume 8.000 bytes, casi toda la RAM inicial.
+- La GPU y DMA compartirán SRAM por arbitraje explícito, con prioridad/latencia acotadas para vídeo y CPU. Comenzar con buffer de vídeo separado si compartir causa contención; medir el coste.
+- Definir sincronización, coherencia, colisiones y ventanas MMIO antes de RTL. Aún no están implementados.
+
+## Prototipo físico
+
+Primero FPGA, después PCB propia con FPGA o chips externos; ASIC solo con capacidad de diseño físico y presupuesto. Hardware documentado mediante esquemas y PCB editables (KiCad propuesto), interfaces y plan de verificación.
+
+La comparación con SoC modernos es de método (integración y especialización), no de rendimiento absoluto.

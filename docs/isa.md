@@ -1,0 +1,37 @@
+# ISA Nexo8 v0.1 (borrador)
+
+Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) y C (acarreo), HALT. Reset: A=X=0, PC=0, SP=4000h, Z=C=0. Los operandos de 16 bits son little-endian. La aritmética de A y X es módulo 256; PC y dirección efectiva módulo 65536.
+
+| Opcode (hex) | Sintaxis | Bytes | Efecto |
+|---|---|---:|---|
+| 00 | NOP | 1 | sin cambios |
+| 01 | HLT | 1 | detiene la CPU |
+| 10 | LDI imm8 | 2 | A=imm8, Z |
+| 11 | LDA addr16 | 3 | A=M[addr], Z |
+| 12 | STA addr16 | 3 | M[addr]=A |
+| 13 | LDX imm8 | 2 | X=imm8, Z |
+| 14 | INX | 1 | X=X+1, Z |
+| 15 | LDAX addr16 | 3 | A=M[addr+X], Z |
+| 16 | STAX addr16 | 3 | M[addr+X]=A |
+| 17 | TAX | 1 | X=A, Z |
+| 18 | TXA | 1 | A=X, Z |
+| 20 | ADD imm8 | 2 | A=A+imm8, Z,C |
+| 21 | SUB imm8 | 2 | A=A-imm8, Z,C (C=sin préstamo) |
+| 22 | AND imm8 | 2 | A=A & imm8, Z |
+| 23 | OR imm8 | 2 | A=A OR imm8, Z |
+| 24 | XOR imm8 | 2 | A=A XOR imm8, Z |
+| 25 | CMP imm8 | 2 | Z=(A==imm8), C=(A>=imm8), A intacto |
+| 26 | ADC imm8 | 2 | A=A+imm8+C, Z,C |
+| 30 | JMP addr16 | 3 | PC=addr |
+| 31 | JZ addr16 | 3 | salto si Z |
+| 32 | JNZ addr16 | 3 | salto si !Z |
+| 33 | JC addr16 | 3 | salto si C |
+| 34 | JNC addr16 | 3 | salto si !C |
+| 35 | CALL addr16 | 3 | apila PC siguiente (alto, bajo), salta |
+| 36 | RET | 1 | desapila PC (bajo, alto) |
+| 37 | PUSH | 1 | apila A |
+| 38 | POP | 1 | recupera A, Z |
+
+Solo se modifican los indicadores indicados. Incremento y copias no modifican C. push decrementa SP antes de almacenar; pop lee y luego incrementa SP. El emulador avanza PC tras cada byte recuperado. Opcode desconocido es error, no NOP silencioso.
+
+La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye interrupciones, acceso indirecto, instrucciones de ALU con memoria/registros ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA.

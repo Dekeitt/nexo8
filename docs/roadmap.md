@@ -1,0 +1,20 @@
+# Hoja de ruta
+
+| Fase | Entrega | Criterio de aceptación |
+|---|---|---|
+| M0 | ISA, emulador, assembler, firmware demo | Pruebas automáticas de semántica y arranque UART |
+| M1 | CPU completa RTL y testbench | Comparación de trazas con emulador, reset, saltos, pila, fallos y ALU exhaustiva |
+| M2 | SoC FPGA: ROM, SRAM, UART | Firmware ejecutado en placa de desarrollo; informe de temporización y recursos |
+| M3 | NexoOS y herramientas | Prompt interactivo; presupuesto de ROM, RAM, pila y latencia registrado |
+| M4 | DMA/GPU 2D, vídeo y memoria | Salida correcta, throughput y pruebas de contención CPU/vídeo |
+| M5 | PCB personalizada | Esquemático, ERC/DRC, BOM, alimentación/reloj, arranque y mediciones |
+| M6 | Optimización y ASIC exploratorio | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |
+
+## Decisiones abiertas
+
+- Congelar ISA después de evaluar el código real de NexoOS.
+- Plataforma FPGA, frecuencia, presupuesto energético, memoria física y tipo de vídeo.
+- Licencias de software y hardware (evaluar MIT/Apache-2.0 y CERN-OHL-P-2.0, respectivamente, con el propietario).
+- Evaluar AtomOS sin asumir que una ISA no compatible puede ejecutarlo directamente.
+
+Cada fase debe mantener un camino ejecutable extremo a extremo y no depende de completar toda la siguiente fase.
