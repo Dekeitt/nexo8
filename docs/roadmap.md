@@ -3,7 +3,7 @@
 | Fase | Entrega | Criterio de aceptación |
 |---|---|---|
 | M0 | ISA, emulador, assembler, firmware demo | Pruebas automáticas de semántica y arranque UART |
-| M1 | CPU completa RTL y testbench | Comparación de trazas con emulador, reset, saltos, pila, fallos y ALU exhaustiva |
+| M1 ✅ | CPU completa RTL y testbench | Comparación de trazas con emulador, reset, saltos, pila, fallos y ALU exhaustiva: [validado en CI](m1-validation.md) |
 | M2 | SoC FPGA: ROM, SRAM, UART | Firmware ejecutado en placa de desarrollo; informe de temporización y recursos |
 | M3 | NexoOS y herramientas | Prompt interactivo; presupuesto de ROM, RAM, pila y latencia registrado |
 | M4 | DMA/GPU 2D, vídeo y memoria | Salida correcta, throughput y pruebas de contención CPU/vídeo |
@@ -18,3 +18,5 @@
 - Evaluar AtomOS sin asumir que una ISA no compatible puede ejecutarlo directamente.
 
 Cada fase debe mantener un camino ejecutable extremo a extremo y no depende de completar toda la siguiente fase.
+
+M1 completado en simulación y síntesis genérica; selección de FPGA, temporización física, energía y SoC integrado permanecen en M2 y fases posteriores.
