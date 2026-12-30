@@ -1,0 +1,94 @@
+"""Functional NexoOS console. Timing is synthetic, not a UART/FPGA simulation."""
+from collections import deque
+from pathlib import Path
+import argparse
+import sys
+from emulator.nexo8 import Bus, CPU, Fault, STATUS
+
+PROMPT = b"nexo> "
+
+
+class MonitorBus(Bus):
+    def __init__(self, rom, incoming=b""):
+        super().__init__(rom)
+        self.incoming = deque(incoming)
+        self.ticks = 0
+        self.snapshot = 0
+        self.errors = 0
+
+    def read(self, address):
+        if address == STATUS:
+            value = 1 | (2 if self.incoming else 0) | self.errors
+        elif address == 0xff02:
+            value = self.incoming.popleft() if self.incoming else 0
+        elif address == 0xff04:
+            self.snapshot = self.ticks & 0xffff
+            value = self.snapshot & 255
+        elif address == 0xff05:
+            value = self.snapshot >> 8
+        else:
+            return super().read(address)
+        self.reads += 1
+        return value
+
+    def write(self, address, value):
+        if address == 0xff03:
+            if value & 1:
+                self.errors = 0
+            if value & 2:
+                self.incoming.clear()
+            self.writes += 1
+        else:
+            super().write(address, value)
+
+
+def drive(cpu, *, prompt=False, budget=1_000_000):
+    """Run until HLT, or new prompt if requested. Return peak stack bytes."""
+    begin = len(cpu.bus.output)
+    low_sp = cpu.sp
+    for _ in range(budget):
+        if cpu.halted:
+            return 0x4000 - low_sp
+        cpu.step()
+        low_sp = min(low_sp, cpu.sp)
+        # Deterministic functional timer; one tick per 100 retired instructions.
+        cpu.bus.ticks = cpu.retired // 100
+        if prompt and len(cpu.bus.output) > begin and cpu.bus.output.endswith(PROMPT):
+            return 0x4000 - low_sp
+    raise Fault("monitor step budget exhausted (missing command or HLT?)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("rom", type=Path)
+    parser.add_argument("--script", type=Path, help="binary input script ending in halt")
+    args = parser.parse_args()
+    cpu = CPU(MonitorBus(args.rom.read_bytes()))
+    try:
+        if args.script:
+            cpu.bus.incoming.extend(args.script.read_bytes())
+            drive(cpu)
+            sys.stdout.buffer.write(cpu.bus.output)
+        else:
+            seen = 0
+            while not cpu.halted:
+                drive(cpu, prompt=True)
+                sys.stdout.buffer.write(cpu.bus.output[seen:])
+                sys.stdout.flush()
+                seen = len(cpu.bus.output)
+                if cpu.halted:
+                    break
+                line = sys.stdin.buffer.readline()
+                if not line:
+                    break
+                cpu.bus.incoming.extend(line.rstrip(b"\r\n") + b"\r")
+                # Binary load uses scripted mode or real serial uploader.
+                if line.strip() == b"load":
+                    print("\nUse --script or serial uploader for binary load.", file=sys.stderr)
+                    break
+    except Fault as e:
+        parser.exit(1, f"CPU fault: {e}\n")
+
+
+if __name__ == "__main__":
+    main()

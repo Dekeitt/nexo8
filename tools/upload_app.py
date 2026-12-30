@@ -1,0 +1,73 @@
+"""Upload a trusted 1..255 byte NexoOS application over serial, verify readback.
+
+Requires pyserial only for physical hardware. Start with a fresh prompt/reset.
+The device has no process isolation or authentication; never run unknown code.
+"""
+import argparse
+from pathlib import Path
+import time
+
+PROMPT = b"nexo> "
+
+
+def read_exact(port, count, timeout=3.0):
+    data = bytearray()
+    deadline = time.monotonic() + timeout
+    while len(data) < count:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("serial read timeout; reset device before retry")
+        data.extend(port.read(count - len(data)))
+    return bytes(data)
+
+
+def read_until(port, marker, timeout=5.0, limit=4096):
+    data = bytearray()
+    deadline = time.monotonic() + timeout
+    while len(data) < limit and time.monotonic() < deadline:
+        data.extend(port.read(1))
+        if data.endswith(marker):
+            return bytes(data)
+    raise TimeoutError(f"serial marker {marker!r} missing; reset device before retry")
+
+
+def upload(port, image):
+    if not 1 <= len(image) <= 255:
+        raise ValueError("application must be 1..255 bytes")
+    read_until(port, PROMPT)
+    port.write(b"load\r")
+    response = read_until(port, b"READY\r\n")
+    if b"ERR" in response:
+        raise IOError("monitor rejected load")
+    # Pace the stream: one byte, one exact RAM readback. Do not send LF after CR.
+    for value in bytes([len(image)]) + image:
+        expected = bytes([value])
+        port.write(expected)
+        if read_exact(port, 1) != expected:
+            raise IOError("readback mismatch: do not run; reset before retry")
+    response = read_until(port, PROMPT)
+    if response != b"\r\nLOADED\r\n" + PROMPT:
+        raise IOError(f"unexpected loader response: {response!r}")
+    return len(image)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", help="device serial port")
+    parser.add_argument("image", type=Path)
+    args = parser.parse_args()
+    image = args.image.read_bytes()
+    if not 1 <= len(image) <= 255:
+        parser.error("application must be 1..255 bytes")
+    try:
+        import serial
+    except ImportError:
+        parser.error("install pyserial for physical upload")
+    with serial.Serial(args.port, 115200, timeout=0.1, write_timeout=2,
+                       xonxoff=False, rtscts=False, dsrdtr=False) as port:
+        print("Waiting for fresh NexoOS prompt. Reset board if needed.")
+        n = upload(port, image)
+        print(f"Verified {n} bytes. Execute 'run' from monitor only if trusted.")
+
+
+if __name__ == "__main__":
+    main()

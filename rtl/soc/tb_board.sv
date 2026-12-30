@@ -6,7 +6,7 @@ module tb_board #(parameter ROM_FILE = "build/boot.hex");
     integer bytes=0;
     always #5 clk=~clk;
     nexo8_icebreaker #(.ROM_FILE(ROM_FILE)) dut(
-        .clk_12mhz(clk),.btn_n(btn_n),.uart_tx(tx),.led_r_n(red_n),.led_g_n(green_n));
+        .clk_12mhz(clk),.btn_n(btn_n),.uart_rx(1'b1),.uart_tx(tx),.led_r_n(red_n),.led_g_n(green_n));
     always @(posedge clk)
         if (dut.soc.bus_valid && dut.soc.bus_ready && dut.soc.bus_write &&
             dut.soc.bus_addr==16'hff00 && !dut.soc.bus_error)
