@@ -7,7 +7,7 @@ module nexo8_soc_bus #(
     parameter integer CLK_HZ = 12_000_000,
     parameter integer BAUD = 115_200
 )(
-    input logic clk, rst,
+    input logic clk, rst, uart_rx,
     input logic valid, wr,
     input logic [15:0] addr,
     input logic [7:0] wdata,
@@ -21,7 +21,9 @@ module nexo8_soc_bus #(
     state_t state;
     logic [11:0] clear_word;
     logic read_lane;
-    logic rom_en, ram_en, tx_start;
+    logic rom_en, ram_en, tx_start, rx_pop, rx_clear, rx_flush, timer_capture;
+    wire rx_available, framing, overrun;
+    wire [7:0] rx_data, timer_low, timer_high;
     logic [11:0] ram_addr;
     logic [1:0] ram_we;
     logic [15:0] ram_d;
@@ -38,11 +40,20 @@ module nexo8_soc_bus #(
         .clk(clk), .rst(rst || !init_done), .start(tx_start),
         .data(wdata), .tx(uart_tx), .busy(uart_busy));
 
+    nexo8_uart_rx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) receiver (
+        .clk(clk), .rst(rst || !init_done), .rx(uart_rx), .pop(rx_pop),
+        .clear_errors(rx_clear), .flush(rx_flush), .available(rx_available),
+        .data(rx_data), .framing(framing), .overrun(overrun));
+    nexo8_timer #(.CLK_HZ(CLK_HZ)) timer (
+        .clk(clk), .rst(rst || !init_done), .capture(timer_capture),
+        .low(timer_low), .high(timer_high));
+
     always_comb begin
         ready = 1'b0; error = 1'b0; rdata = 8'h00;
         rom_en = 1'b0; ram_en = 1'b0; ram_we = 2'b00;
         ram_addr = addr[12:1]; ram_d = {wdata, wdata};
-        tx_start = 1'b0;
+        tx_start = 1'b0; rx_pop = 1'b0; rx_clear = 1'b0;
+        rx_flush = 1'b0; timer_capture = 1'b0;
         if (!rst) begin
             if (!init_done) begin
                 // Clear exactly 4096 physical words in 4096 cycles.
@@ -71,7 +82,15 @@ module nexo8_soc_bus #(
                             tx_start = !uart_busy;
                         end else if (addr == UART_STATUS && !wr) begin
                             ready = 1'b1;
-                            rdata = {7'b0, !uart_busy};
+                            rdata = {4'b0, overrun, framing, rx_available, !uart_busy};
+                        end else if (addr == 16'hff02 && !wr) begin
+                            ready = 1'b1; rdata = rx_data; rx_pop = 1'b1;
+                        end else if (addr == 16'hff03 && wr) begin
+                            ready = 1'b1; rx_clear = wdata[0]; rx_flush = wdata[1];
+                        end else if (addr == 16'hff04 && !wr) begin
+                            ready = 1'b1; rdata = timer_low; timer_capture = 1'b1;
+                        end else if (addr == 16'hff05 && !wr) begin
+                            ready = 1'b1; rdata = timer_high;
                         end else begin
                             ready = 1'b1; error = 1'b1;
                         end

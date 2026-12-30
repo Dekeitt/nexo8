@@ -13,7 +13,7 @@ module tb_soc #(
     reg [7:0] serial_byte;
     integer j;
     nexo8_soc #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM)) dut(
-        .clk(clk), .rst(rst), .uart_tx(tx), .uart_busy(busy), .init_done(init_done),
+        .clk(clk), .rst(rst), .uart_rx(1'b1), .uart_tx(tx), .uart_busy(busy), .init_done(init_done),
         .halted(halted), .faulted(faulted), .fault_code(fault_code),
         .retire_valid(retire)
     );

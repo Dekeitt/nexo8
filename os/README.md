@@ -1,17 +1,72 @@
-# NexoOS
+# NexoOS 0.1 — monitor ROM
 
-Nombre de trabajo para un SO mínimo, no un sistema terminado. AtomOS o un equivalente podrá evaluarse como opción si su arquitectura, licencia y necesidades de recursos son compatibles; no se presupone que pueda ejecutarse sin port.
+Sistema mínimo original para la ISA Nexo8 v0.1. Arranca en ROM, ofrece una consola UART interactiva, carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. **No** es todavía un SO multitarea, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
-## Contrato inicial
+## Ejecutar sin FPGA
 
-- Boot desde ROM en 0000h. Firmware inicial escribe por UART MMIO.
-- RAM inicial: 8 KiB. Dirección de pila inicial: 4000h.
-- ABI experimental: parámetros/resultado de 8 bits en A; X índice temporal; A, X y flags caller-saved; CALL/RET anidados. Parámetros largos en zonas RAM acordadas.
-- Primer servicio: putc (A=carácter, escritura a FF00).
-- Próxima revisión: UART RX, timer/IRQ, ABI de servicios, almacenamiento persistente, monitor y cargador.
+Desde la raíz, Python 3.10+:
 
-## Objetivos propuestos (no medidos)
+```sh
+python3 tools/assemble.py os/nexoos.asm -o build/nexoos.bin
+python3 -m emulator.nexo8_os build/nexoos.bin
+```
 
-Arranque a prompt en ROM de 8 KiB y menos de 2 KiB de RAM usada por monitor/núcleo en reposo, sin GPU obligatoria. Medir bytes exactos de imagen, máximo uso de pila y RAM, instrucciones hasta prompt y latencia de servicio.
+Crear `build/` antes si no existe. El emulador es funcional (UART sin retardos y reloj sintético de 1 tick por 100 instrucciones); no mide ciclos, caudal serie ni potencia. Para una sesión binaria reproducible, usar `--script archivo` con entrada terminada en `halt\r`.
 
-Después: intérprete de comandos, pequeño sistema de archivos, aplicaciones y multitarea cooperativa si las cargas lo requieren. Sin memoria virtual ni compatibilidad Unix como condición inicial. Acceso sin privilegios no implica aislamiento; no dar acceso a código no confiable como si fuera seguro.
+| Comando | Función |
+|---|---|
+| `help` | Lista de comandos |
+| `info` | CPU y capacidades |
+| `mem` | RAM reservada, aplicación, pila y espacio libre |
+| `time` | Tiempo de actividad desde fin del scrub, milisegundos hexadecimales módulo 65536 |
+| `load` | Carga binaria con eco de lectura de RAM |
+| `run` | CALL 2100h si se ha cargado una aplicación |
+| `halt` | HLT, reiniciar placa para volver al monitor |
+
+Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, CR o LF, retroceso BS/DEL; CRLF admitido en comandos ordinarios. Una línea que alguna vez supera 31 caracteres se descarta al terminar. Errores UART se notifican y se vacía la cola. A 115200 baud, 8N1, sin control de flujo, no pegar entradas largas o continuas sin esperar respuestas.
+
+## Mapa de RAM y presupuesto
+
+| Rango | Bytes | Uso |
+|---|---:|---|
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (1164 B) y vectores; relleno hasta 8 KiB |
+| 2000–203F | 64 | Estado del monitor, línea y temporales |
+| 2040–20FF | 192 | Libre |
+| 2100–21FF | 256 | Página de aplicación, carga 1–255 bytes |
+| 2200–3EFF | 7424 | Libre |
+| 3F00–3FFF | 256 | Reserva de pila descendente, SP inicial 4000h |
+
+RAM libre fuera de las reservas: 7616 B (92,97%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. La ISA admite 27 opcodes, sin extensiones para este monitor.
+
+## ABI v0.1 experimental
+
+Vectores ROM de 3 bytes (JMP absoluto); llamar siempre al vector y terminar con RET. No depender de direcciones internas del monitor. A, X y flags caller-saved salvo garantías expresas. Little endian para punteros.
+
+| Vector | Servicio | Contrato |
+|---|---|---|
+| 0003 | putc | A = byte; bloquea hasta aceptar TX; preserva A y X |
+| 0006 | getc | bloquea hasta dato o error; C=1 dato válido en A, C=0 error; preserva X; en error no consume el dato |
+| 0009 | ticklo | A = contador bajo y captura lectura coherente de 16 bits |
+| 000C | tickhi | A = alto capturado por ticklo; leer después de ticklo |
+
+## Aplicaciones nativas y carga
+
+```sh
+python3 tools/assemble.py os/apps/hello.asm --origin 0x2100 --max-size 255 -o build/hello-app.bin
+make fpga-os
+# Después de programar una placa compatible y abrir su puerto serie:
+python3 -m pip install pyserial
+python3 tools/upload_app.py /dev/ttyUSB1 build/hello-app.bin
+```
+
+El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco; envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
+
+[Resultados medidos en CI](../docs/m3-validation.md).
+
+## Próximos pasos
+
+[Comparativa de AtomOS, FUZIX, Collapse OS y Contiki](../docs/m3-os-research.md).
+
+- IRQ y mecanismos de espera de bajo consumo, con benchmark de polling vs interrupción y preservación de registros.
+- ABI de eventos, almacenamiento persistente, planificación cooperativa si hay cargas que la justifiquen.
+- Medir latencia, potencia y estabilidad en FPGA física. Validar portabilidad de otros SO solo con su ISA y licencia verificadas.

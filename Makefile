@@ -1,17 +1,24 @@
 PYTHON ?= python3
 FIRMWARE ?= firmware/hello.asm
 BUILD := build
-SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/soc/soc.sv
+SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/soc/soc.sv
 BOARD_RTL := hardware/icebreaker/top.sv
 
-.PHONY: test test-soc rom fpga clean
+.PHONY: test test-soc test-os rom fpga fpga-os clean
 test:
 	$(PYTHON) -m unittest discover -s tests -v
 	$(PYTHON) tests/rtl_equivalence.py
 	$(PYTHON) tests/soc_integration.py
+	$(PYTHON) tests/os_integration.py
 
 test-soc:
 	$(PYTHON) tests/soc_integration.py
+
+test-os:
+	$(PYTHON) tests/os_integration.py
+
+fpga-os:
+	$(MAKE) fpga FIRMWARE=os/nexoos.asm
 
 rom:
 	$(PYTHON) tools/rom_image.py $(FIRMWARE) -o $(BUILD)/boot.hex

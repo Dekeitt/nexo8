@@ -6,7 +6,7 @@ module nexo8_soc #(
     parameter integer CLK_HZ = 12_000_000,
     parameter integer BAUD = 115_200
 )(
-    input logic clk, rst,
+    input logic clk, rst, uart_rx,
     output wire uart_tx, uart_busy, init_done, halted, faulted,
     output wire [2:0] fault_code,
     output wire retire_valid
@@ -25,7 +25,7 @@ module nexo8_soc #(
     );
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM),
                     .CLK_HZ(CLK_HZ), .BAUD(BAUD)) fabric (
-        .clk(clk), .rst(rst), .valid(bus_valid), .wr(bus_write),
+        .clk(clk), .rst(rst), .uart_rx(uart_rx), .valid(bus_valid), .wr(bus_write),
         .addr(bus_addr), .wdata(bus_wdata), .ready(bus_ready),
         .error(bus_error), .rdata(bus_rdata), .init_done(init_done),
         .uart_tx(uart_tx), .uart_busy(uart_busy)

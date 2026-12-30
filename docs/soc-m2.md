@@ -51,3 +51,7 @@ El emulador funcional M0/M1 trata FF01 como siempre disponible; es deliberadamen
 Resultados: [validación M2 y bitstream](m2-validation.md).
 
 Pendiente de hardware real: comprobar memoria física, programar placa, confirmar texto/diagnóstico, medir energía, latencia y condiciones de reloj. No se puede afirmar Fmax física real, consumo o compatibilidad de una placa específica desde la simulación.
+
+## Extensión M3 (vigente para el monitor)
+
+El mapa M2 anterior describe la demo TX original. M3 añade UART RX 8N1 con sincronizador de dos FF, muestreo a mitad de bit y FIFO de 16 bytes (descarta el nuevo al llenarse, errores sticky), además de temporizador de 16 bits a 1 ms, captura coherente bajo/alto y pin RX 6 de iCEBreaker. Ver [mapa actual](architecture.md) y [ABI de NexoOS](../os/README.md). CPU, bus de 8 bits, RAM/ROM y scrub permanecen compatibles. La IRQ no se ha implementado.

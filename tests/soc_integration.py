@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 from tools.assemble import assemble
 from tools.rom_image import rom_text
 
-SOURCES = ["rtl/alu.sv", "rtl/cpu.sv", "rtl/soc/uart_tx.sv", "rtl/soc/memory.sv",
+SOURCES = ["rtl/alu.sv", "rtl/cpu.sv", "rtl/soc/uart_tx.sv", "rtl/soc/uart_rx.sv", "rtl/soc/timer.sv", "rtl/soc/memory.sv",
            "rtl/soc/bus.sv", "rtl/soc/soc.sv", "rtl/soc/tb_spram_model.sv"]
 BOOT = assemble((ROOT/"firmware/hello.asm").read_text())
 SELFTEST = assemble((ROOT/"firmware/soc_selftest.asm").read_text())
