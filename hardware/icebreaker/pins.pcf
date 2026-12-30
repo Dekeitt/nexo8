@@ -1,0 +1,6 @@
+# iCEBreaker v1.x standard pinout, verified against Project IceStorm and board docs.
+set_io clk_12mhz 35
+set_io btn_n 10
+set_io uart_tx 9
+set_io led_r_n 11
+set_io led_g_n 37

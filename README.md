@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M1** · especificación de ISA, emulador funcional, ensamblador, firmware de demostración y núcleo CPU multiciclo en SystemVerilog con sus bancos de pruebas. La demo no es todavía un sistema operativo. La validación RTL y síntesis genérica han pasado en CI ([resultados M1](docs/m1-validation.md)). No hay placa, CPU física, GPU ni métricas de energía/timing físico.
+**v0.1 experimental / M2** · CPU multiciclo validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker y flujo reproducible de síntesis, ruteo y bitstream. La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
 
 ## Prueba rápida
 
@@ -30,6 +30,17 @@ python3 benchmarks/run.py
 ```
 
 La demo imprime `NEXO8 BOOT` por la UART virtual y se detiene. Los contadores son de instrucciones retiradas y transacciones de bus, no ciclos reales ni vatios.
+
+### Validación y compilación FPGA
+
+Con Icarus Verilog, Yosys, nextpnr-ice40 y IceStorm instalados:
+
+```sh
+make test-soc
+make fpga
+```
+
+Consulta [instrucciones de la placa](hardware/icebreaker/README.md) y el contrato [SoC M2](docs/soc-m2.md).
 
 ## Diseño
 
@@ -54,6 +65,7 @@ flowchart TD
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |
 | Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
 | Resultados de M1 | [Validación y ciclos medidos](docs/m1-validation.md) |
+| SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |
 
 ## Licencia y decisiones
