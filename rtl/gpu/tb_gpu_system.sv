@@ -15,14 +15,14 @@ module tb_gpu_system #(parameter ROM_FILE = "build/boot.hex", USE_SPRAM = 0);
     generate if (USE_SPRAM) begin : g_mem
         initial for (int i = 0; i < 16384; i++) dut.gpu.vram.g_spram.ram.mem[i] = 0;
         always @(posedge halted) begin
-            wait (!dut.gpu.block_busy); @(negedge clk);
+            wait (!dut.gpu.block_busy && !dut.gpu.vram.busy); @(negedge clk);
             for (int i = 0; i < 16384; i++) vram[i] = dut.gpu.vram.g_spram.ram.mem[i];
             for (int i = 0; i < 4096; i++) ram[i] = dut.fabric.ram.g_spram.ram.mem[i];
         end
     end else begin : g_mem
         initial for (int i = 0; i < 16384; i++) dut.gpu.vram.g_portable.mem[i] = 0;
         always @(posedge halted) begin
-            wait (!dut.gpu.block_busy); @(negedge clk);
+            wait (!dut.gpu.block_busy && !dut.gpu.vram.busy); @(negedge clk);
             for (int i = 0; i < 16384; i++) vram[i] = dut.gpu.vram.g_portable.mem[i];
             for (int i = 0; i < 4096; i++) ram[i] = dut.fabric.ram.g_portable.mem[i];
         end
@@ -39,7 +39,7 @@ module tb_gpu_system #(parameter ROM_FILE = "build/boot.hex", USE_SPRAM = 0);
     initial begin
         repeat (3) @(negedge clk);
         rst = 0;
-        wait (halted && !dut.gpu.block_busy);
+        wait (halted && !dut.gpu.block_busy && !dut.gpu.vram.busy);
         repeat (4) @(negedge clk);
         if (dut.gpu.late) $fatal(1, "a line was late");
         $display("CLOCKS %0d %0d", cpu_free, finish);

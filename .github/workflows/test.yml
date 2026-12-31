@@ -91,6 +91,20 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y iverilog
       - name: Frames, block moves and CPU programs against the model
         run: python3 tests/gpu_integration.py
+  chip:
+    runs-on: ubuntu-latest
+    env:
+      NEXO8_CHIP: 1
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: The machine with the memories of the chip
+        run: |
+          python3 tests/soc_integration.py
+          python3 tests/events_integration.py
+          python3 tests/os_integration.py
+          python3 tests/apps_integration.py
+          python3 tests/gpu_integration.py
   fpga_os:
     runs-on: ubuntu-latest
     steps:

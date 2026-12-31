@@ -1,5 +1,6 @@
 """Simulate the M2 SoC, both memory backends, and the actual UART pin."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,12 @@ from tools.rom_image import rom_text
 
 SOURCES = ["rtl/alu.sv", "rtl/cpu.sv", "rtl/soc/uart_tx.sv", "rtl/soc/uart_rx.sv", "rtl/soc/timer.sv", "rtl/soc/memory.sv",
            "rtl/soc/bus.sv", "rtl/gpu/vram.sv", "rtl/gpu/gpu.sv", "rtl/soc/soc.sv", "rtl/soc/tb_spram_model.sv", "rtl/soc/tb_fram_model.sv"]
+BACKENDS = (0, 1)    # portable memory, iCE40 SPRAM
+if os.environ.get("NEXO8_CHIP"):
+    # The memories of the chip, whose model takes the place of the portable one.
+    SOURCES = [s for s in SOURCES if s != "rtl/gpu/vram.sv"]
+    SOURCES[SOURCES.index("rtl/soc/memory.sv")] = "rtl/chip/memory.sv"
+    BACKENDS = (0,)
 BOOT = assemble((ROOT/"firmware/hello.asm").read_text())
 SELFTEST = assemble((ROOT/"firmware/soc_selftest.asm").read_text())
 
@@ -53,7 +60,11 @@ def main():
         exe=d/"test.vvp"
         compile_tb("tb_uart",exe)
         print(run(["vvp",str(exe)]).strip())
-        for spram in (0,1):
+        for blocks in ([], ["-DCHIP_BLOCKS"]):    # as a model, and down to the SRAM blocks
+            run(["iverilog", "-g2012", *blocks, "-s", "tb_memory", "-o", str(exe), "rtl/chip/memory.sv",
+                 "rtl/chip/tb_blocks.sv", "rtl/chip/tb_memory.sv"])
+            print(run(["vvp",str(exe)]).splitlines()[0])
+        for spram in BACKENDS:
             rom.write_text(rom_text(BOOT),encoding="ascii")
             compile_tb("tb_bus",exe,rom,spram)
             print(run(["vvp",str(exe)]).strip())
@@ -78,7 +89,7 @@ def main():
         rom.write_text(rom_text(BOOT),encoding="ascii")
         compile_tb("tb_board",exe,rom)
         print(run(["vvp",str(exe)]).strip())
-        print(f"PASS: {len(cases)*2} integrated SoC simulations, 2 RAM tests, UART sweep and board reset")
+        print(f"PASS: {len(cases)*len(BACKENDS)} integrated SoC simulations, {len(BACKENDS)} RAM tests, UART sweep and board reset")
 
 
 if __name__=="__main__":

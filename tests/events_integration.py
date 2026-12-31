@@ -4,7 +4,7 @@ from pathlib import Path
 import os
 import random
 import tempfile
-from soc_integration import ROOT,SOURCES,run
+from soc_integration import BACKENDS,ROOT,SOURCES,run
 from test_events import CPU_PROGRAM
 from emulator.nexo8 import Bus,CPU
 from tools.assemble import assemble
@@ -82,7 +82,7 @@ def main():
              f'-Ptb_cpu_events.ROM_FILE="{rom}"',"rtl/alu.sv","rtl/cpu.sv","rtl/tb_cpu_events.sv"])
         print(run(["vvp",str(exe)]).strip())
         rom.write_text(rom_text(assemble((ROOT/"firmware/irq_timer.asm").read_text())),encoding="ascii")
-        for spram in (0,1):
+        for spram in BACKENDS:
             run(["iverilog","-g2012","-s","tb_irq_timer","-o",str(exe),f'-Ptb_irq_timer.ROM_FILE="{rom}"',
                  f"-Ptb_irq_timer.USE_SPRAM={spram}",*SOURCES,"rtl/soc/tb_irq_timer.sv"])
             print(run(["vvp",str(exe)]).strip())
