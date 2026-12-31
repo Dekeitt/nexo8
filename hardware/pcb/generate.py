@@ -228,7 +228,8 @@ v.part("J3", "Connector:HDMI_A", "Vídeo", "Connector_Video:HDMI_A_Molex_208658-
     (236.22, 88.9), nc="13 14 15 16", mpn="2086581001")
 for ref, y, a, b in (("U10", 60.96, "TMDS2", "TMDS1"), ("U11", 116.84, "TMDS0", "TMDSC")):
     v.part(ref, "Power_Protection:TPD4E02B04DQA", "TPD4E02B04", "Package_SON:USON-10_2.5x1.0mm_P0.5mm",
-        {"1": a + "_P", "2": a + "_N", "4": b + "_P", "5": b + "_N", "3 8": "GND"}, (327.66, y), nc="6 7 9 10", mpn="TPD4E02B04DQAR")
+        {"1 10": a + "_P", "2 9": a + "_N", "4 7": b + "_P", "5 6": b + "_N", "3 8": "GND"}, (327.66, y),  # The pairs go straight through its unused pins.
+        mpn="TPD4E02B04DQAR")
 v.grid(190.5, 175.26, 16)
 v.two("R31", "33", "DVI_CLK", "DVI_CLK_S"); v.two("R32", "510 1%", "+3V3_TMDS", "DVI_SWING"); v.two("R33", "4.7k", "+3V3", "DVI_SENSE"); v.two("R34", "100k", "VIDEO_HPD", "GND")
 v.two("F2", "0.1A", "+5V", "+5V_VIDEO", "Fuse:Fuse_1206_3216Metric"); v.two("FB3", "600R", "+3V3", "+3V3_TMDS"); v.two("FB4", "600R", "+3V3", "+3V3_VPLL")

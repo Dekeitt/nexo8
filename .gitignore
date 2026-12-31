@@ -4,3 +4,4 @@ __pycache__/
 *.vcd
 *.vvp
 build/
+*.kicad_prl
