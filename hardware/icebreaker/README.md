@@ -57,4 +57,4 @@ M3.2 instancia un SB_GB para el reloj de placa y usa `--no-promote-globals` en n
 
 [Resultado de la compilación M3.2](../../docs/m32-validation.md): 1/8 buffers globales y Fmax 19,31 MHz estimada, PASS a 12 MHz.
 
-FRAM externa opcional: conexión de 3,3 V compatible verificada antes de alimentar, tierra común, CS desactivado durante reset, pull-up externo en CS y MISO, WP/HOLD desactivados según hoja de datos del componente; no conectar módulos de 5 V directamente. No se usa la flash de configuración. [Contrato y plan de validación M3.3](../../docs/m33-storage.md). La asignación Pmod 1A puede entrar en conflicto con una futura salida de vídeo DVI; decidir con M4.
+FRAM externa opcional: conexión de 3,3 V compatible verificada antes de alimentar, tierra común, CS desactivado durante reset, pull-up externo en CS (y MISO si se necesita; PCF habilita el interno de MISO), WP/HOLD desactivados según hoja de datos del componente; no conectar módulos de 5 V directamente. No se usa la flash de configuración. [Contrato y plan de validación M3.3](../../docs/m33-storage.md). La asignación Pmod 1A puede entrar en conflicto con una futura salida de vídeo DVI; decidir con M4.

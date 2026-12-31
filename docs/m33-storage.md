@@ -51,6 +51,10 @@ make fpga-os
 - Pruebas Python ejecutan el ensamblado real: 36 puntos de interrupción/reinicio (30 en escritura máxima + 6 en borrado), aislamiento entre archivos, CRC corrupto, wrap de generación, verificación sin dispositivo, límites y wrap del puntero. Inyección de timer mientras CPU duerme y desactivación de trabajos.
 - RTL: modelo SPI independiente de comandos/memoria; comprobación WREN/READ/WRITE, transacciones sin duplicados, espera, inactividad, reset y conservación, en RAM portable y SPRAM; transcript UART de NexoOS con datos de almacenamiento, timer y carga/ejecución, con WFE y polling.
 - Requisitos de FPGA: síntesis y place-and-route a 12 MHz sin ignorar fallo de timing; mantener enlace con el baseline de M3+ y no comparar Fmax/potencia como si se hubiesen medido físicamente.
-- Prueba física pendiente: comprobar tensiones/pinout, pull-ups, CS de reset, captura SPI con analizador lógico, escribir/leer y apagar entre comandos, medir latencias y energía en régimen y reposo.
+- Prueba física pendiente: comprobar tensiones/pinout, pull-up de CS y pull-up interno de MISO, CS de reset, captura SPI con analizador lógico, escribir/leer y apagar entre comandos, medir latencias y energía en régimen y reposo.
 
 Próxima etapa M4.1: mapa y contrato de vídeo/controlador 2D; reservar memoria, definir propiedad de bus y un ensayo automatizado de rendimiento y contención. Revisar pines SPI vs vídeo antes de fabricar placa.
+
+## Estado de validación 31/12/2026
+
+Local: 43 pruebas funcionales PASS; 36 escenarios de corte/commit, incluidas 34 interrupciones antes de un byte y 2 operaciones completas; la referencia de equivalencia y densidad ejecutaron correctamente. El build ROM da 2312 B. La ejecución [Actions #42](https://github.com/Dekeitt/nexo8/actions/runs/52950898338) no llegó a iniciar ninguno de los 8 jobs: GitHub comunica pagos recientes fallidos o límite de gasto insuficiente. No se ha certificado aún el RTL nuevo ni place-and-route/bitstream; mantener PR separado hasta ejecutar esas pruebas. No se cambian privacidad, facturación ni permisos.
