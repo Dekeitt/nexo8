@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 
-from soc_integration import ROOT, SOURCES, run
+from soc_integration import BACKENDS, ROOT, SOURCES, run
 from test_apps import FACE, FOOD, MOVES, ROM, SNAKE, board, find, route
 from test_storage import files
 from tools.play import Player
@@ -60,7 +60,7 @@ def main():
             return run(["vvp", str(program)], timeout=170).splitlines()
 
         with ThreadPoolExecutor(2) as pool:
-            for spram, lines in enumerate(pool.map(simulate, (0, 1))):
+            for spram, lines in enumerate(pool.map(simulate, BACKENDS)):
                 words = [l[2:] for l in lines if l.startswith("V ")]
                 assert len(words) == 16384
                 for n, word in enumerate(words):

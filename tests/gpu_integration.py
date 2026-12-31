@@ -12,11 +12,11 @@ from emulator.gpu import GPU
 from benchmarks.gpu import execute, interference, measure
 from emulator.gpu import GraphicsBus
 from emulator.nexo8 import CPU
-from soc_integration import SOURCES as SOC
+from soc_integration import BACKENDS, SOURCES as SOC
 from tools.rom_image import rom_text
 from tools.gpu_demo import build
 
-SOURCES = ["rtl/gpu/vram.sv", "rtl/gpu/gpu.sv", "rtl/gpu/tb_gpu.sv", "rtl/soc/tb_spram_model.sv"]
+SOURCES = ["rtl/gpu/vram.sv" if "rtl/gpu/vram.sv" in SOC else "rtl/chip/memory.sv", "rtl/gpu/gpu.sv", "rtl/gpu/tb_gpu.sv", "rtl/soc/tb_spram_model.sv"]
 
 
 def palette(rng):
@@ -136,7 +136,7 @@ def main(scenes=9, moves=40):
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         programs = []
-        for spram in (0, 1):
+        for spram in BACKENDS:
             programs.append(tmp / f"gpu{spram}.vvp")
             run(["iverilog", "-g2012", "-s", "tb_gpu", f"-Ptb_gpu.USE_SPRAM={spram}",
                  "-o", str(programs[-1]), *SOURCES])
@@ -145,7 +145,7 @@ def main(scenes=9, moves=40):
         jobs += [(f"scene-{s}", random_scene(s), True, s * (s % 4 != 3)) for s in range(1, scenes + 1)]
         jobs += [(f"moves-{s}", random_moves(s), False, s) for s in range(1, moves + 1)]
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            running = [pool.submit(check, programs[n % 2], tmp / job[0], *job)
+            running = [pool.submit(check, programs[n % len(programs)], tmp / job[0], *job)
                        for n, job in enumerate(jobs)]
             for job in running:
                 print(job.result(), flush=True)

@@ -4,7 +4,7 @@ from pathlib import Path
 import os
 import re
 import tempfile
-from soc_integration import ROOT, SOURCES, run, compile_tb
+from soc_integration import BACKENDS, ROOT, SOURCES, run, compile_tb
 from emulator.nexo8 import CPU
 from emulator.nexo8_os import MonitorBus, drive
 from tools.assemble import assemble
@@ -75,7 +75,7 @@ def main():
             return run(["vvp",str(program)],timeout=170).splitlines()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             jobs=[(spram,mode,pool.submit(simulate,spram,mode,rom_image))
-                  for spram in (0,1) for mode,rom_image in (("WFE",image),("POLL",poll))]
+                  for spram in BACKENDS for mode,rom_image in (("WFE",image),("POLL",poll))]
             for spram,mode,job in jobs:
                 lines=job.result()
                 actual=bytes(int(line.split()[1],16) for line in lines if line.startswith("RX "))

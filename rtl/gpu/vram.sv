@@ -1,13 +1,16 @@
 `timescale 1ns/1ps
 // 32 KiB of video memory: 16384 words of 16 bits, one access per cycle, one write
-// enable per 4-bit pixel. Contents and the output after a write are undefined.
+// enable per 4-bit pixel. While `busy`, the block mover must wait; here it never is,
+// but rtl/chip/memory.sv needs it. Contents and the output after a write are undefined.
 module nexo8_vram #(parameter USE_SPRAM = 0)(
     input logic clk, en,
     input logic [13:0] addr,
     input logic [3:0] we,
     input logic [15:0] d,
-    output wire [15:0] q
+    output wire [15:0] q,
+    output wire busy
 );
+    assign busy = 1'b0;
     generate
         if (USE_SPRAM) begin : g_spram
             SB_SPRAM256KA ram (.ADDRESS(addr), .DATAIN(d), .MASKWREN(we), .WREN(|we),

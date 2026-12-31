@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from emulator.gpu import GraphicsBus
 from emulator.nexo8 import CPU
-from soc_integration import SOURCES, run
+from soc_integration import BACKENDS, SOURCES, run
 from tools.assemble import assemble
 from tools.rom_image import rom_text
 
@@ -87,7 +87,7 @@ def small_copy(size):
 
 def execute(tmp, name, rom, spram=0):
     """spram None: the block mover races with CPU stores, so memories are not compared."""
-    check, spram = spram is not None, spram or 0
+    check, spram = spram is not None, BACKENDS[(spram or 0) % len(BACKENDS)]
     rom_file, executable = tmp / f"{name}.hex", tmp / f"{name}.vvp"
     rom_file.write_text(rom_text(rom), encoding="ascii")
     run(["iverilog", "-g2012", "-s", "tb_gpu_system", "-o", str(executable),

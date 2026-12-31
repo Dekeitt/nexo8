@@ -139,7 +139,8 @@ module nexo8_gpu #(parameter USE_SPRAM = 0)(
     assign cpu_go = cpu_req && (h[2:0] == 3'd0 || !paint_req);
     wire paint_go = paint_req && !cpu_go;
     wire block_req, block_we;
-    wire block_go = block_req && !cpu_go && !paint_req;
+    wire vram_busy;
+    wire block_go = block_req && !cpu_go && !paint_req && !vram_busy;
     wire [13:0] block_addr;
     wire [15:0] block_data;
     wire [3:0] block_mask;
@@ -149,7 +150,7 @@ module nexo8_gpu #(parameter USE_SPRAM = 0)(
         .addr(cpu_go ? {!addr[14], addr[13:1]} : paint_go ? paint_addr : block_addr),
         .we(cpu_go ? {{2{wr && addr[0]}}, {2{wr && !addr[0]}}}
                    : (block_go && block_we) ? block_mask : 4'b0000),
-        .d(cpu_go ? {wdata, wdata} : block_data), .q(vq));
+        .d(cpu_go ? {wdata, wdata} : block_data), .q(vq), .busy(vram_busy));
 
     // -------------------------------------------------------- painter control
     logic group_new, group_mono, group_flip, group_solid, group_odd, group_half;
@@ -249,14 +250,15 @@ module nexo8_gpu #(parameter USE_SPRAM = 0)(
         wire flat = n == 2'd0 ? bits[3] : n == 2'd1 ? bits[2] : n == 2'd2 ? bits[1] : bits[0];
         wire [3:0] colour = group_mono ? (flat ? ink : paper) : deep;
         wire [6:0] at = wx[8:2] + {6'd0, i[1:0] < wx[1:0]};
-        // Positions 80-127 are never shown, so clipping needs no comparison.
+        // Positions 80-127 are never shown, so clipping needs no comparison: they are
+        // past the end of the memory.
         wire we = clearing || (put && (group_solid || colour != 4'd0));
-        logic [7:0] mem [0:255];
+        logic [7:0] mem [0:159];
         logic [7:0] q;
         assign shown[8*i +: 8] = q;
         always_ff @(posedge clk) begin
-            if (we) mem[{bank, at}] <= clearing ? 8'd0 : {group_pal, colour};
-            q <= mem[{!bank, h[8:2]}];
+            if (we) mem[{at, bank}] <= clearing ? 8'd0 : {group_pal, colour};
+            q <= mem[{h[8:2], !bank}];
         end
     end endgenerate
 
