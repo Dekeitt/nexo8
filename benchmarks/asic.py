@@ -26,7 +26,7 @@ def size(top):
         # Their cells leave, and their pins stay as pins of the logic.
         cut = f"select -set big {' '.join('c:' + m[0] for m in big)}; expose -evert @big; delete @big; " if big else ""
         run(f"read_rtlil {out}/a.il; {cut}memory_map; opt -full; techmap; opt -fast; dfflegalize -cell $_DFF_P_ x; abc -g cmos4; opt_clean; check; tee -o {out}/s.json stat -json")
-        cells = {k: v for k, v in json.loads((out / "s.json").read_text())["modules"][f"\\{top}"]["num_cells_by_type"].items()}
+        cells = {k: v for k, v in json.loads((out / "s.json").read_text())["modules"][f"\\{top}"]["num_cells_by_type"].items() if k != "$scopeinfo"}  # A note of newer versions, not hardware.
         flops = cells["$_DFF_P_"]
         return {"flops": flops, "gates": sum(cells.values()) - flops, "transistors": sum(n * TRANSISTORS[k] for k, n in cells.items()), "memories": sorted(big, key=lambda m: -m[1] * m[2]), "cells": cells}
 

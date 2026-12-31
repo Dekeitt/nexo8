@@ -117,9 +117,9 @@ class Sheet:
         symbol = symbol or {"R": "Device:R", "C": "Device:C", "L": "Device:L", "FB": "Device:FerriteBead", "F": "Device:Polyfuse", "D": "Device:LED"}[kind]
         size = "0402" if kind == "R" or value in ("100n", "6.8p", "27p") else "0805" if kind == "C" else "0603"
         footprint = footprint or {"R": "Resistor_SMD:R_{}_{}Metric", "C": "Capacitor_SMD:C_{}_{}Metric", "FB": "Inductor_SMD:L_{}_{}Metric", "D": "LED_SMD:LED_{}_{}Metric"}[kind].format(size, {"0402": "1005", "0603": "1608", "0805": "2012"}[size])
-        if kind == "D": self.count += 1  # Drawn lying down: twice the room.
+        if kind == "D": self.count += 1  # Drawn lying down: room on both sides.
         at = self.origin[0] + self.count % self.columns * self.step, self.origin[1] + self.count // self.columns * self.height
-        self.count += 1; self.part(ref, symbol, value, footprint, {"1": a, "2": b}, at, mpn=mpn, beside=kind != "D", **more)
+        self.count += 1 + (kind == "D"); self.part(ref, symbol, value, footprint, {"1": a, "2": b}, at, mpn=mpn, beside=kind != "D", **more)
     def write(self, page):
         lib = "\n".join(s.text for s in self.used.values())
         head = f'(kicad_sch (version 20250114) (generator "nexo8_generate") (generator_version "9.0") (uuid "{self.uuid}") (paper "{self.paper}")\n(title_block (title "{self.title}") (date "{DATE}") (rev "{REVISION}") (company "Nexo8") (comment 1 "Sin revisar por un ingeniero ni fabricar"))\n'
@@ -143,7 +143,7 @@ p.part("U1", "Power_Protection:USBLC6-2SC6", "USBLC6-2SC6", "Package_TO_SOT_SMD:
 for ref, x, enable, switch, feedback, good in (("U2", 195.58, "+5V", "SW_1V2", "FB_1V2", "PG_1V2"), ("U3", 276.86, "PG_1V2", "SW_3V3", "FB_3V3", "CRESET_N")):
     p.part(ref, "Regulator_Switching:TLV62569DDC", "TLV62569PDDC", "Package_TO_SOT_SMD:SOT-23-6",
         {"4": "+5V", "1": enable, "2": "GND", "3": switch, "6": feedback, "5": good}, (x, 68.58), mpn="TLV62569PDDCR")
-p.grid(30.48, 134.62, 29)
+p.grid(30.48, 134.62, 30)
 p.two("F1", "0.75A", "VBUS", "+5V", "Fuse:Fuse_1206_3216Metric")
 p.two("R1", "5.1k", "CC1", "GND"); p.two("R2", "5.1k", "CC2", "GND")
 p.two("C1", "4.7u", "+5V", "GND"); p.two("C2", "4.7u", "+5V", "GND")
@@ -204,7 +204,7 @@ f.part("SW1", "Switch:SW_Push", "RESET", "Button_Switch_SMD:SW_SPST_B3U-1000P", 
 f.part("SW2", "Switch:SW_Push", "RECARGA", "Button_Switch_SMD:SW_SPST_B3U-1000P", {"1": "CRESET_N", "2": "GND"}, (350.52, 187.96), mpn="B3U-1000P")
 f.part("J2", "Connector:Conn_01x06_Pin", "Expansión", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
     {"1": "EXP1", "2": "EXP2", "3": "EXP3", "4": "EXP4", "5": "GND", "6": "+3V3"}, (431.8, 177.8))
-f.grid(45.72, 248.92, 40)
+f.grid(45.72, 248.92, 42)
 f.two("R21", "47k", "+3V3", "CRESET_N"); f.two("R22", "10k", "+3V3", "CDONE"); f.two("R23", "10k", "+3V3", "FLASH_CS_N"); f.two("R24", "10k", "+3V3", "FLASH_IO2"); f.two("R25", "10k", "+3V3", "FLASH_IO3")
 f.two("R26", "10k", "+3V3", "FRAM_CS_N"); f.two("R27", "10k", "+3V3", "BUTTON_N"); f.two("R28", "100", "+1V2_FPGA", "VCC_PLL")
 f.two("R29", "1k", "+3V3", "LED_R_A"); f.two("D2", "rojo", "LED_R_N", "LED_R_A"); f.two("R30", "1k", "+3V3", "LED_G_A"); f.two("D3", "verde", "LED_G_N", "LED_G_A")
