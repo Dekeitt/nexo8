@@ -70,7 +70,7 @@ flowchart TD
 |---|---|
 | CPU y conjunto de instrucciones | [ISA v0.2](docs/isa.md) |
 | SoC, memoria, GPU y PCB | [Arquitectura](docs/architecture.md) |
-| Sistema operativo y ABI | [NexoOS](os/README.md) · [Investigación M3](docs/m3-os-research.md) · [IRQ/WFE](docs/events-m3.md) |
+| Sistema operativo y ABI | [NexoOS](os/README.md) · [Investigación M3](docs/m3-os-research.md) · [IRQ/WFE](docs/events-m3.md) · [validación M3.2](docs/m32-validation.md) |
 | Métricas y metodología | [Rendimiento](docs/benchmarks.md) |
 | Fases y criterios de aceptación | [Hoja de ruta](docs/roadmap.md) |
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |

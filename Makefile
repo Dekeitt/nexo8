@@ -1,7 +1,7 @@
 PYTHON ?= python3
 FIRMWARE ?= firmware/hello.asm
-# Keep clock/reset promotion, reserve global resources by not promoting enables.
-NEXTPNR_GLOBALS ?= --no-promote-ce
+# Explicit global clock buffer in board RTL; reserve other buffers.
+NEXTPNR_GLOBALS ?= --no-promote-globals
 BUILD := build
 SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/soc/soc.sv
 BOARD_RTL := hardware/icebreaker/top.sv

@@ -61,7 +61,7 @@ python3 tools/upload_app.py /dev/ttyUSB1 build/hello-app.bin
 
 El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco; envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
 
-[Resultados medidos en CI](../docs/m3-validation.md).
+[Resultados M3 inicial](../docs/m3-validation.md) y [benchmark de NexoOS 0.2 (M3.2)](../docs/m32-validation.md).
 
 ## Próximos pasos
 

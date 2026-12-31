@@ -33,3 +33,5 @@ Preserva los vectores 0003/06/09/0C, añade JMP en 000F. Monitor DI, máscara RX
 `make test-os` compara el monitor con la misma imagen salvo WFE reemplazada por NOP (exactamente un byte). Mismos parámetros RTL, UART y RAM; una ventana estable de 12.000 ciclos a 12 MHz después del prompt, sin datos RX. Se cuentan instrucciones retiradas, transacciones aceptadas, ciclos de espera y después latencia desde disponibilidad FIFO hasta lectura FF02 del primer carácter. Se verifica transcript completo (salvo reloj) en ambas variantes y backends RAM. La diferencia de actividad de bus es un proxy de actividad digital, no energía ni temperatura. No atribuir el ahorro a pausas de reloj físico.
 
 Pruebas dirigidas: WFE con IE=0, evento pendiente, reset en espera, IRQ durante CALL backpressured, preservación de registros y no anidamiento, IRET fuera de IRQ, HLT terminal. Firmware IRQ timer sobre ambas RAM comprueba cuatro interrupciones y cero transacciones de pila. Las pruebas diferenciales anteriores cubren los 27 opcodes y EI/DI con la línea inactiva. WFE/IRET se cubren por separado con eventos y aserciones.
+
+[Resultados cuantitativos y pruebas](m32-validation.md).
