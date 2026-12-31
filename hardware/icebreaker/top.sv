@@ -5,7 +5,9 @@ module nexo8_icebreaker #(
     parameter ROM_FILE = "build/boot.hex"
 )(
     input wire clk_12mhz, btn_n, uart_rx,
-    output wire uart_tx, led_r_n, led_g_n
+    output wire uart_tx, led_r_n, led_g_n,
+    input wire fram_miso,
+    output wire fram_cs_n, fram_sck, fram_mosi
 );
     // Route the only real clock on a dedicated global buffer. Other nets
     // use normal fabric routing; nextpnr automatic promotion is disabled.
@@ -19,7 +21,8 @@ module nexo8_icebreaker #(
     nexo8_soc #(.ROM_FILE(ROM_FILE), .USE_SPRAM(1), .CLK_HZ(12_000_000), .BAUD(115_200)) soc (
         .clk(clk_global), .rst(reset_pipe[2]), .uart_rx(uart_rx),
         .uart_tx(uart_tx), .uart_busy(uart_busy), .init_done(),
-        .halted(halted), .faulted(faulted), .fault_code(), .retire_valid()
+        .halted(halted), .faulted(faulted), .fault_code(), .retire_valid(),
+        .fram_miso(fram_miso), .fram_cs_n(fram_cs_n), .fram_sck(fram_sck), .fram_mosi(fram_mosi)
     );
     assign led_r_n = !faulted;
     assign led_g_n = !(halted && !uart_busy);

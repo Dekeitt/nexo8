@@ -5,3 +5,8 @@ set_io uart_tx 9
 set_io led_r_n 11
 set_io led_g_n 37
 set_io uart_rx 6
+# PMOD 1A upper row (iCEBreaker v1.0e): SPI FRAM external daughterboard.
+set_io fram_cs_n 4
+set_io fram_mosi 2
+set_io -pullup yes fram_miso 47
+set_io fram_sck 45

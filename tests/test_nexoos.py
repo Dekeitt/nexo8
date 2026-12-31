@@ -21,11 +21,11 @@ class MonitorTests(unittest.TestCase):
         return cpu, bytes(cpu.bus.output)
 
     def test_budget_and_abi(self):
-        self.assertLess(len(ROM), 2048)
-        self.assertEqual(ROM[0:18:3], bytes([0x30])*6)
+        self.assertLess(len(ROM), 3072)
+        self.assertEqual(ROM[0:21:3], bytes([0x30])*7)
         cpu = CPU(MonitorBus(ROM))
         peak = drive(cpu, prompt=True)
-        self.assertEqual(cpu.bus.output, b"NexoOS 0.2\r\nnexo> ")
+        self.assertEqual(cpu.bus.output, b"NexoOS 0.3\r\nnexo> ")
         self.assertLessEqual(peak, 256)
 
     def test_command_console(self):

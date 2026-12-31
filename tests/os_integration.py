@@ -10,7 +10,8 @@ from tools.rom_image import rom_text
 
 
 def normalize(data):
-    return re.sub(rb"[0-9A-F]{4} ms \(hex, mod 65536\)", b"XXXX ms (hex, mod 65536)", data)
+    data = re.sub(rb"[0-9A-F]{4} ms \(hex, mod 65536\)", b"XXXX ms (hex, mod 65536)", data)
+    return re.sub(rb"(?m)^(0[03]):[0-9A-F]{2}:[0-9A-F]{2}\r$", rb"\1:XX:XX\r", data)
 
 
 def main():
@@ -22,7 +23,7 @@ def main():
     assert len(poll)==len(image) and sum(a!=b for a,b in zip(poll,image))==1
     app = assemble((ROOT/"os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)
     script = (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
-              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rhalt\r")
+              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rls\rsave 0 persistent\rsave 1 cfg\rcat 0\rcat 1\rls\rdel 0\rcat 0\rls\rjobs 3\rjobs 0\rhalt\r")
     cpu = CPU(MonitorBus(image,script))
     peak = drive(cpu)
     expected = normalize(bytes(cpu.bus.output))
@@ -55,7 +56,7 @@ def main():
                 assert 0<=wake<100, wake
                 print(f"PASS OS {mode} SPRAM={spram}: {count} pin-level UART bytes, boot={bc} cycles, retired_at_prompt={br}, total_cycles={cycles}, retired={retired}, peak_stack={stack}B")
                 print(f"BENCH {mode} SPRAM={spram}: idle_window={window}, sleeping={sleep}, retired={ir}, bus_transactions={ops}, rx_to_pop_cycles={wake}")
-    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript except independently clocked timer")
+    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript except independently clocked timer and job counters")
 
 
 if __name__=="__main__":

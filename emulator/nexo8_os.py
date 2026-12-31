@@ -2,14 +2,17 @@
 from collections import deque
 from pathlib import Path
 import argparse
+import os
+import tempfile
 import sys
 from emulator.nexo8 import Bus, CPU, Fault, STATUS
 
 PROMPT = b"nexo> "
+FRAM_SIZE = 32768
 
 
 class MonitorBus(Bus):
-    def __init__(self, rom, incoming=b""):
+    def __init__(self, rom, incoming=b"", fram=None):
         super().__init__(rom)
         self.incoming = deque(incoming)
         self.ticks = 0
@@ -17,6 +20,10 @@ class MonitorBus(Bus):
         self.errors = 0
         self.event_mask = 0
         self.timer_pending = False
+        self.fram = bytearray(b"\xff" * FRAM_SIZE) if fram is None else fram
+        if len(self.fram) != FRAM_SIZE:
+            raise ValueError("FRAM image must be exactly 32768 bytes")
+        self.fram_address = 0
 
     @property
     def event_status(self):
@@ -45,6 +52,13 @@ class MonitorBus(Bus):
             value = self.event_mask
         elif address == 0xff07:
             value = self.event_status
+        elif address == 0xff08:
+            value = self.fram_address & 255
+        elif address == 0xff09:
+            value = self.fram_address >> 8
+        elif address == 0xff0a:
+            value = self.fram[self.fram_address]
+            self.fram_address = (self.fram_address + 1) & 0x7fff
         else:
             return super().read(address)
         self.reads += 1
@@ -63,6 +77,16 @@ class MonitorBus(Bus):
         elif address == 0xff07:
             if value & 2:
                 self.timer_pending = False
+            self.writes += 1
+        elif address == 0xff08:
+            self.fram_address = (self.fram_address & 0x7f00) | (value & 255)
+            self.writes += 1
+        elif address == 0xff09:
+            self.fram_address = (self.fram_address & 255) | ((value & 127) << 8)
+            self.writes += 1
+        elif address == 0xff0a:
+            self.fram[self.fram_address] = value & 255
+            self.fram_address = (self.fram_address + 1) & 0x7fff
             self.writes += 1
         else:
             super().write(address, value)
@@ -88,8 +112,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", type=Path)
     parser.add_argument("--script", type=Path, help="binary input script ending in halt")
+    parser.add_argument("--disk", type=Path, help="persistent 32 KiB FRAM image (created if missing)")
     args = parser.parse_args()
-    cpu = CPU(MonitorBus(args.rom.read_bytes()))
+    fram = bytearray(args.disk.read_bytes()) if args.disk and args.disk.exists() else None
+    cpu = CPU(MonitorBus(args.rom.read_bytes(), fram=fram))
     try:
         if args.script:
             cpu.bus.incoming.extend(args.script.read_bytes())
@@ -114,6 +140,15 @@ def main():
                     break
     except Fault as e:
         parser.exit(1, f"CPU fault: {e}\n")
+    finally:
+        if args.disk:
+            # Atomically publish the host snapshot at normal session exit.
+            # Hardware byte-level power-loss behavior is tested separately.
+            with tempfile.NamedTemporaryFile(dir=args.disk.parent, delete=False) as disk:
+                disk.write(cpu.bus.fram)
+                disk.flush()
+                os.fsync(disk.fileno())
+            os.replace(disk.name, args.disk)
 
 
 if __name__ == "__main__":

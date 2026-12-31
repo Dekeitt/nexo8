@@ -20,7 +20,9 @@ module nexo8_soc_bus #(
     output logic ready, error,
     output logic [7:0] rdata,
     output logic init_done,
-    output wire uart_tx, uart_busy, event_pending
+    output wire uart_tx, uart_busy, event_pending,
+    input wire fram_miso,
+    output wire fram_cs_n, fram_sck, fram_mosi
 );
     localparam logic [15:0] UART_TX = 16'hff00, UART_STATUS = 16'hff01;
     logic [11:0] clear_word;
@@ -32,6 +34,23 @@ module nexo8_soc_bus #(
     wire rx_available, framing, overrun;
     wire [7:0] rx_data, timer_low, timer_high;
     logic [7:0] io_data;
+    logic [14:0] fram_address;
+    wire fram_request = !rst && init_done && valid && addr == 16'hff0a;
+    wire fram_ready;
+    wire [7:0] fram_data;
+    nexo8_fram #(.HALF_PERIOD(6)) storage (
+        .clk(clk), .rst(rst || !init_done), .request(fram_request),
+        .wr(wr), .address(fram_address), .wdata(wdata), .ready(fram_ready),
+        .rdata(fram_data), .miso(fram_miso), .cs_n(fram_cs_n),
+        .sck(fram_sck), .mosi(fram_mosi));
+    always_ff @(posedge clk) begin
+        if (rst || !init_done) fram_address <= 0;
+        else if (valid && ready && !error) begin
+            if (addr == 16'hff0a) fram_address <= fram_address + 15'd1;
+            else if (wr && addr == 16'hff08) fram_address[7:0] <= wdata;
+            else if (wr && addr == 16'hff09) fram_address[14:8] <= wdata[6:0];
+        end
+    end
     wire tick_due;
     logic timer_pending;
     logic [1:0] event_mask;
@@ -99,6 +118,8 @@ module nexo8_soc_bus #(
                     // The other byte of the word needs no new access.
                     ram_en = wr || !ram_hit || addr[0];
                     if (wr) ram_we = addr[0] ? 2'b10 : 2'b01;
+                end else if (addr == 16'hff0a) begin
+                    ready = fram_ready;
                 end else if (addr == UART_TX && wr) begin
                     // Busy = backpressure, not a dropped byte.
                     ready = !uart_busy;
@@ -107,7 +128,7 @@ module nexo8_soc_bus #(
                     ready = 1'b1;
                     if (wr) begin
                         error = !(addr == 16'hff03 || addr == 16'hff06 ||
-                                  addr == 16'hff07);
+                                  addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09);
                         rx_clear = addr == 16'hff03 && wdata[0];
                         rx_flush = addr == 16'hff03 && wdata[1];
                         mask_write = addr == 16'hff06;
@@ -115,7 +136,7 @@ module nexo8_soc_bus #(
                     end else begin
                         error = !(addr == UART_STATUS || addr == 16'hff02 ||
                                   addr == 16'hff04 || addr == 16'hff05 ||
-                                  addr == 16'hff06 || addr == 16'hff07);
+                                  addr == 16'hff06 || addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09);
                         rx_pop = addr == 16'hff02;
                         timer_capture = addr == 16'hff04;
                     end
@@ -127,13 +148,16 @@ module nexo8_soc_bus #(
     assign rdata = select_rom ? rom_q
                  : select_ram ? (addr[0] ? ram_q[15:8] : ram_q[7:0])
                  : io_data;
-    always_comb case (addr[2:0])
-        3'd1: io_data = {4'b0, overrun, framing, rx_available, !uart_busy};
-        3'd2: io_data = rx_data;
-        3'd4: io_data = timer_low;
-        3'd5: io_data = timer_high;
-        3'd6: io_data = {6'b0, event_mask};
-        3'd7: io_data = {6'b0, event_status};
+    always_comb case (addr[3:0])
+        4'd1: io_data = {4'b0, overrun, framing, rx_available, !uart_busy};
+        4'd2: io_data = rx_data;
+        4'd4: io_data = timer_low;
+        4'd5: io_data = timer_high;
+        4'd6: io_data = {6'b0, event_mask};
+        4'd7: io_data = {6'b0, event_status};
+        4'd8: io_data = fram_address[7:0];
+        4'd9: io_data = {1'b0, fram_address[14:8]};
+        4'd10: io_data = fram_data;
         default: io_data = 8'h00;
     endcase
 
@@ -149,5 +173,69 @@ module nexo8_soc_bus #(
             // The RAM has one port: a write leaves its output undefined.
             if (ram_en) begin ram_held <= ram_addr; ram_valid <= !wr; end
         end
+    end
+endmodule
+
+// Byte-at-a-time SPI FRAM master, mode 0/MSB first, 15-bit address.
+// Each bus write sends WREN (separate CS pulse), then WRITE/address/data.
+// A bus read sends READ/address/dummy. Bus ready only after CS is released.
+// No clock toggling while idle. At 12 MHz and HALF_PERIOD=6: SCK=1 MHz.
+module nexo8_fram #(parameter integer HALF_PERIOD=6)(
+    input wire clk, rst, request, wr,
+    input wire [14:0] address,
+    input wire [7:0] wdata,
+    output wire ready,
+    output logic [7:0] rdata,
+    input wire miso,
+    output logic cs_n, sck,
+    output wire mosi
+);
+    localparam integer CW = (HALF_PERIOD > 1) ? $clog2(HALF_PERIOD) : 1;
+    localparam [2:0] IDLE=0, SHIFT=1, GAP=2, DONE=3;
+    logic [2:0] state;
+    logic [CW-1:0] div;
+    logic [5:0] remaining;
+    logic [31:0] tx_shift;
+    logic enable_phase;
+    assign mosi = tx_shift[31];
+    assign ready = state == DONE;
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            state <= IDLE; cs_n <= 1; sck <= 0; div <= 0;
+            rdata <= 0; tx_shift <= 0; remaining <= 0; enable_phase <= 0;
+        end else case (state)
+            IDLE: if (request) begin
+                enable_phase <= wr;
+                tx_shift <= wr ? 32'h06000000 : {8'h03,1'b0,address,8'h00};
+                remaining <= wr ? 6'd7 : 6'd31;
+                rdata <= 0; cs_n <= 0; div <= 0; state <= SHIFT;
+            end
+            SHIFT: if (div == HALF_PERIOD-1) begin
+                div <= 0;
+                if (!sck) begin
+                    sck <= 1;
+                    rdata <= {rdata[6:0],miso};
+                end else begin
+                    sck <= 0;
+                    if (remaining == 0) begin
+                        cs_n <= 1; state <= GAP;
+                    end else begin
+                        remaining <= remaining-1'b1;
+                        tx_shift <= {tx_shift[30:0],1'b0};
+                    end
+                end
+            end else div <= div+1'b1;
+            GAP: if (div == HALF_PERIOD-1) begin
+                div <= 0;
+                if (enable_phase) begin
+                    enable_phase <= 0;
+                    tx_shift <= {8'h02,1'b0,address,wdata};
+                    remaining <= 6'd31;
+                    cs_n <= 0; state <= SHIFT;
+                end else state <= DONE;
+            end else div <= div+1'b1;
+            DONE: state <= IDLE;
+            default: state <= IDLE;
+        endcase
     end
 endmodule

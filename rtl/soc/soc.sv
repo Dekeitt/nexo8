@@ -9,7 +9,9 @@ module nexo8_soc #(
     input logic clk, rst, uart_rx,
     output wire uart_tx, uart_busy, init_done, halted, faulted,
     output wire [2:0] fault_code,
-    output wire retire_valid
+    output wire retire_valid,
+    input wire fram_miso,
+    output wire fram_cs_n, fram_sck, fram_mosi
 );
     wire bus_valid, bus_write, bus_ready, bus_error, event_pending, sleeping;
     wire [15:0] bus_addr;
@@ -28,6 +30,7 @@ module nexo8_soc #(
         .clk(clk), .rst(rst), .uart_rx(uart_rx), .valid(bus_valid), .wr(bus_write),
         .addr(bus_addr), .wdata(bus_wdata), .ready(bus_ready),
         .error(bus_error), .rdata(bus_rdata), .init_done(init_done),
-        .uart_tx(uart_tx), .uart_busy(uart_busy), .event_pending(event_pending)
+        .uart_tx(uart_tx), .uart_busy(uart_busy), .event_pending(event_pending),
+        .fram_miso(fram_miso), .fram_cs_n(fram_cs_n), .fram_sck(fram_sck), .fram_mosi(fram_mosi)
     );
 endmodule
