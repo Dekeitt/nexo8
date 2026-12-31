@@ -152,6 +152,7 @@ def openroad(a, out, pdk, unused):
         for name, (x, y, turn) in sram.places().items(): tcl(f"""foreach i [[ord::get_db_block] getInsts] {{
             if {{[string map {{\\\\ {{}}}} [$i getName]] == {{{name}}}}} {{ $i setOrient {turn}; $i setLocation {design.micronToDBU(x)} {design.micronToDBU(y)}; $i setPlacementStatus FIRM; puts "Placed {name.split(chr(91))[0]}" }}
         }}""")
+        for box in sram.gaps(): tcl(f"[odb::dbBlockage_create [ord::get_db_block] {' '.join(str(design.micronToDBU(v)) for v in box)}] setSoft")
     else: floorplan.initFloorplan(a.density, 1.0, margin, margin, margin, margin, floorplan.findSite("unithd"))
     for layer, x, y in (("li1", 0.46, 0.34), ("met1", 0.34, 0.34), ("met2", 0.46, 0.46), ("met3", 0.68, 0.68), ("met4", 0.92, 0.92), ("met5", 3.4, 3.4)):
         floorplan.makeTracks(design.getTech().getDB().getTech().findLayer(layer), *map(design.micronToDBU, (x / 2, x, y / 2, y)))

@@ -30,7 +30,7 @@ if {$chip} { write_db $out/floorplan.odb }
 if {$chip} {
     # Long wires go high up, over the SRAM blocks too, and leave the lower layers to the cells.
     set_routing_layers -signal met1-met5 -clock met3-met4
-    foreach {layers kept} {met1-met2 0.1 met3-met5 0.05} { set_global_routing_layer_adjustment $layers $kept }
+    # Asking for spare room in each layer would send dozens of wires on detours of 3 mm.
     # Per micron, as extracted from a first layout: twice what the technology file gives.
     foreach {layer kiloohms picofarads} {met1 1.78e-3 1.70e-4 met2 1.56e-3 1.57e-4 met3 1.84e-4 2.23e-4 met4 2.08e-4 1.91e-4 met5 5.8e-5 2.43e-4} {
         set_layer_rc -layer $layer -resistance $kiloohms -capacitance $picofarads
@@ -95,12 +95,12 @@ if {$chip} {
     foreach repair [list $shape {repair_timing -setup -setup_margin 0.1} $early $shape $early] {
         estimate_parasitics -global_routing
         {*}$repair
-        global_route -start_incremental -allow_congestion
         detailed_placement
-        global_route -end_incremental -congestion_iterations 50
+        global_route -congestion_iterations 50  ;# All again: updating only what changed leaves detours.
     }
     check_placement -verbose
     write_db $out/guided.odb
+    write_guides $out/route.guide
 }
 # On the whole chip this repair fails before the detailed routes exist, so it waits for them.
 if {!$chip} { repair_antennas sky130_fd_sc_hd__diode_2 }

@@ -63,8 +63,12 @@ def write(folder):
     for corner in TIMING: (folder / f"sram_{corner}.lib").write_text(liberty(corner))
 
 # Two columns and three rows. The sixth place is for the logic, which also fills the channels.
-CHANNEL, GAP, MARGIN = 220, 60, 20
+CHANNEL, GAP, MARGIN = 280, 90, 20
 DIE = (2 * WIDTH + CHANNEL + 2 * MARGIN, 3 * HEIGHT + 2 * GAP + 2 * MARGIN)
+def gaps():
+    """The passages between blocks, for the wires of their pins: only buffers may stand there."""
+    left, right, up = MARGIN, MARGIN + WIDTH + CHANNEL, HEIGHT + GAP
+    return [(x, MARGIN + n * up - GAP, x + WIDTH, MARGIN + n * up) for x, n in ((left, 1), (right, 1), (left, 2))]
 def places():
     """Where each block goes and how it is turned, so that its pins look at the logic."""
     x = (MARGIN, MARGIN + WIDTH + CHANNEL); y = [MARGIN + n * (HEIGHT + GAP) for n in range(3)]
