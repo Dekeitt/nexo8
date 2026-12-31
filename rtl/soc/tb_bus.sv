@@ -11,7 +11,7 @@ module tb_bus #(
     integer i, wait_cycles, expected_wait;
     logic [16:0] rom_next = 17'h1ffff, ram_word = 17'h1ffff; // none
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM)) dut(
-        .clk(clk), .rst(rst), .valid(valid), .wr(wr), .addr(addr), .wdata(wdata),
+        .clk(clk), .rst(rst), .uart_rx(1'b1), .valid(valid), .wr(wr), .addr(addr), .wdata(wdata),
         .ready(ready), .error(error), .rdata(rdata), .init_done(done),
         .uart_tx(tx), .uart_busy(busy)
     );

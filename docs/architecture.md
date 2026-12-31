@@ -25,8 +25,12 @@
 | 2000–3FFF | 8 KiB | SRAM de trabajo, compartida en el futuro |
 | 4000–FEFF | 47.75 KiB | Reservado/no mapeado |
 | FF00 | 1 byte | UART TX, escritura |
-| FF01 | 1 byte | UART status, lectura: bit 0 TX listo (siempre 1 en referencia) |
-| FF02–FFFF | 254 bytes | Reservado/no mapeado |
+| FF01 | 1 byte | UART status R: b0 TX listo, b1 RX disponible, b2 framing, b3 overrun |
+| FF02 | 1 byte | UART RX R: extrae un byte si disponible; 0 si vacío |
+| FF03 | 1 byte | UART control W: b0 limpia errores, b1 vacía FIFO y aborta trama en curso |
+| FF04 | 1 byte | Temporizador R: bajo y captura 16 bits |
+| FF05 | 1 byte | Temporizador R: alto capturado |
+| FF06–FFFF | 250 bytes | Reservado/no mapeado |
 
 La CPU arranca en 0000, SP=4000 (pila descendente; primer byte en 3FFF). Acceder a direcciones no mapeadas, violar permisos o desbordar la pila provoca error en el simulador.
 
@@ -34,7 +38,7 @@ En FPGA, usar BRAM en primera instancia. La memoria propia significa diseñar su
 
 ## SoC y GPU
 
-- E/S por memoria: UART primero; temporizador, GPIO y almacenamiento después.
+- E/S por memoria: UART TX/RX y temporizador de 1 ms implementados; GPIO, IRQ y almacenamiento después.
 - Motor 2D opcional: texto/teselas, paleta y blitter. Primer objetivo propuesto: texto 40×25 con salida por un controlador de vídeo y buffer de 2 KiB (carácter + atributo).
 - Comparar gráficos 1 bpp y tilemaps antes de gastar SRAM en framebuffer completo: 320×200 a 1 bpp consume 8.000 bytes, casi toda la RAM inicial.
 - La GPU y DMA compartirán SRAM por arbitraje explícito, con prioridad/latencia acotadas para vídeo y CPU. Comenzar con buffer de vídeo separado si compartir causa contención; medir el coste.

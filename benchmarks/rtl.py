@@ -1,4 +1,4 @@
-"""The current machine against the M2 baseline: same programs, same oracle.
+"""The current machine against the published M3 baseline: same programs, same oracle.
 
     python3 benchmarks/rtl.py            cycles and area (Icarus, Yosys)
     python3 benchmarks/rtl.py --timing   adds nextpnr estimates (about a minute)
@@ -26,7 +26,7 @@ import rtl_equivalence as rtl
 from benchmarks.v01 import lower
 from tools.assemble import assemble
 
-BASELINE = "5eba211"  # M2: the M1 core on the first SoC
+BASELINE = "2598b40"  # M3: the M1 core on its SoC, last version before this one
 CORE = ("rtl/alu.sv", "rtl/cpu.sv")
 PROGRAMS = ("boot", "arithmetic256", "copy256", "atom-v01", "atom")
 SEEDS = 9

@@ -162,7 +162,7 @@ def workloads():
     yield "illegal", bytes([0xff]), True
     yield "rom-write", assemble("STA 0"), True
     yield "unmapped-read", assemble("LDA 0x4000"), True
-    yield "unmapped-fetch", assemble("JMP 0xff02"), True
+    yield "unmapped-fetch", assemble("JMP 0xff06"), True
     yield "readonly-mmio", assemble("STA 0xff01"), True
     yield "writeonly-mmio", assemble("LDA 0xff00"), True
     yield "empty-pop", assemble("POP"), True
@@ -251,7 +251,8 @@ def compare(name, expected, actual):
                          f"lengths: {len(want)}, {len(actual)}")
 
 
-SOC = ("rtl/soc/uart_tx.sv", "rtl/soc/memory.sv", "rtl/soc/bus.sv")
+SOC = ("rtl/soc/uart_tx.sv", "rtl/soc/uart_rx.sv", "rtl/soc/timer.sv",
+       "rtl/soc/memory.sv", "rtl/soc/bus.sv")
 
 
 def build(directory, core=("rtl/alu.sv", "rtl/cpu.sv")):

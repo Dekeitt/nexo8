@@ -1,0 +1,49 @@
+"""Pin-level RX/TX OS transcript and stacks, with both RAM implementations."""
+from pathlib import Path
+import re
+import tempfile
+from soc_integration import ROOT, SOURCES, run, compile_tb
+from emulator.nexo8 import CPU
+from emulator.nexo8_os import MonitorBus, drive
+from tools.assemble import assemble
+from tools.rom_image import rom_text
+
+
+def normalize(data):
+    return re.sub(rb"[0-9A-F]{4} ms \(hex, mod 65536\)", b"XXXX ms (hex, mod 65536)", data)
+
+
+def main():
+    image = assemble((ROOT/"os/nexoos.asm").read_text())
+    app = assemble((ROOT/"os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)
+    script = (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
+              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rhalt\r")
+    cpu = CPU(MonitorBus(image,script))
+    peak = drive(cpu)
+    expected = normalize(bytes(cpu.bus.output))
+    assert cpu.halted and cpu.sp == 0x4000
+    with tempfile.TemporaryDirectory() as d:
+        d=Path(d); exe=d/"os.vvp"; rom=d/"os.hex"; app_file=d/"app.hex"
+        rom.write_text(rom_text(image),encoding="ascii")
+        app_file.write_text("\n".join(f"{b:02x}" for b in app)+"\n",encoding="ascii")
+        for unit in ("tb_uart_rx","tb_timer"):
+            compile_tb(unit,exe)
+            print(run(["vvp",str(exe)]).strip())
+        for spram in (0,1):
+            run(["iverilog","-g2012","-s","tb_os","-o",str(exe),
+                 f'-Ptb_os.ROM_FILE="{rom}"',f'-Ptb_os.APP_FILE="{app_file}"',
+                 f"-Ptb_os.APP_LEN={len(app)}",f"-Ptb_os.USE_SPRAM={spram}",
+                 *SOURCES,"rtl/soc/tb_os.sv"])
+            lines=run(["vvp",str(exe)]).splitlines()
+            actual=bytes(int(line.split()[1],16) for line in lines if line.startswith("RX "))
+            assert normalize(actual)==expected,(spram,actual,expected)
+            done=[line for line in lines if line.startswith("DONE ")]
+            assert len(done)==1
+            bc,br,cycles,retired,stack,count=map(int,done[0].split()[1:])
+            assert count==len(actual) and stack==peak
+            print(f"PASS OS SPRAM={spram}: {count} pin-level UART bytes, boot={bc} cycles, retired_at_prompt={br}, total_cycles={cycles}, retired={retired}, peak_stack={stack}B")
+    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript except independently clocked timer")
+
+
+if __name__=="__main__":
+    main()

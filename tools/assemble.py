@@ -14,14 +14,17 @@ LABEL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 EQUATE = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*([0-9]\w*)")
 
 
-def assemble(source: str) -> bytes:
-    return assemble_with_labels(source)[0]
+def assemble(source: str, *, origin: int = 0, max_size: int = ROM_SIZE) -> bytes:
+    return assemble_with_labels(source, origin=origin, max_size=max_size)[0]
 
 
-def assemble_with_labels(source: str) -> tuple[bytes, dict]:
+def assemble_with_labels(source: str, *, origin: int = 0,
+                         max_size: int = ROM_SIZE) -> tuple[bytes, dict]:
+    if not 0 <= origin < 65536 or not 1 <= max_size <= 65536 - origin:
+        raise ValueError("invalid image origin/size")
     labels = {}
     records = []
-    pc = 0
+    pc = origin
     for lineno, line in enumerate(source.splitlines(), 1):
         # Semicolon comments are recognized outside quoted strings.
         quoted = escaped = False
@@ -81,8 +84,8 @@ def assemble_with_labels(source: str) -> tuple[bytes, dict]:
             raise ValueError(f"line {lineno}: {e}") from e
         records.append((lineno, op, arg))
         pc += size
-        if pc > ROM_SIZE:
-            raise ValueError("image exceeds 8 KiB ROM")
+        if pc - origin > max_size:
+            raise ValueError("image exceeds allowed size")
 
     def number(token, width):
         token = token.strip().lower()
@@ -118,9 +121,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("-o", "--output", required=True, type=Path)
+    parser.add_argument("--origin", type=lambda s: int(s, 0), default=0)
+    parser.add_argument("--max-size", type=lambda s: int(s, 0), default=ROM_SIZE)
     args = parser.parse_args()
     try:
-        data = assemble(args.source.read_text(encoding="utf-8"))
+        data = assemble(args.source.read_text(encoding="utf-8"), origin=args.origin, max_size=args.max_size)
     except ValueError as e:
         parser.exit(1, f"Assembly error: {e}\n")
     args.output.write_bytes(data)

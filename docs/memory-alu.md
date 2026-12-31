@@ -16,7 +16,7 @@ Atom, misma fuente y misma salida que la ROM original de AtomOS H01:
 | Ciclos, SoC | 7.441 | **6.484** | −12,9 % |
 | iCEBreaker, estimado (µs) | 345 | **303** | −12 % |
 
-Frente al SoC de M2, Atom baja de 698 a 303 µs estimados: 2,3 veces más rápido.
+La cifra en µs se midió antes de integrar M3. Con el SoC actual, Atom tarda 316 µs estimados; la CPU de M1 en ese SoC, 792: [tabla completa](m1-optimization.md).
 
 La versión v0.1 se genera de la misma fuente con `benchmarks/v01.py`, así que solo cambia la ISA. Sus 702 B incluyen los 15 de las rutinas que se copian a RAM.
 
@@ -24,7 +24,9 @@ El ahorro real de ciclos es algo menor que el 14,0 % estimado antes de implement
 
 ## Coste
 
-| Mediana de 9 semillas | v0.1 (`807a3ca`) | v0.2 |
+Medido sobre el SoC de M2, justo antes y después del cambio:
+
+| Mediana de 9 semillas | v0.1 (`807a3ca`) | v0.2 (`991a4c6`) |
 |---|---:|---:|
 | Núcleo, LUT4 UP5K | 435 | 440 |
 | SoC iCEBreaker, celdas | 706 | 714 |
@@ -43,11 +45,11 @@ Lo que ahorrarían dos codificaciones que **no existen**, sobre el Atom de v0.2:
 | Dirección corta a una página de datos | 76 | −11,3 % | −8,6 % |
 | Salto relativo de 8 bits | 43 | −6,4 % | −7,3 % |
 
-- La dirección corta es ahora la candidata con más ahorro. No se añade todavía: duplicaría instrucciones y fijaría dónde van las variables antes de tener el monitor de M3.
+- La dirección corta es ahora la candidata con más ahorro. No se añade todavía: duplicaría instrucciones y fijaría dónde van las variables con un solo programa medido.
 - Sin variantes indexadas por X (`CMPX tabla`): Atom no las necesita. Una búsqueda en tabla o un CRC podría justificarlas.
 - 27 y 2F siguen siendo ilegales.
 
-La evidencia es un solo programa. La ISA sigue siendo un borrador.
+La evidencia es un solo programa. NexoOS no gana nada con v0.2, porque todas sus comparaciones y restas son con constantes. La ISA sigue siendo un borrador.
 
 ## Verificación
 
@@ -58,8 +60,9 @@ La evidencia es un solo programa. La ISA sigue siendo un borrador.
 
 ```sh
 python3 benchmarks/density.py
-python3 benchmarks/rtl.py --timing                      # frente a M2
-python3 benchmarks/rtl.py --timing --baseline 807a3ca   # solo el cambio de ISA
+python3 benchmarks/rtl.py --timing   # todo, frente a M3
+# Solo el cambio de ISA, desde el commit 991a4c6:
+python3 benchmarks/rtl.py --timing --baseline 807a3ca
 ```
 
 Las cifras de reloj y tiempo son estimaciones de nextpnr 0.6; no hay nada medido en placa.

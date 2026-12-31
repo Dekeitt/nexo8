@@ -11,6 +11,7 @@
 | clk_12mhz | 35 | oscilador 12 MHz |
 | btn_n | 10 | botón activo bajo, reset sincronizado |
 | uart_tx | 9 | TX FPGA hacia FTDI RX |
+| uart_rx | 6 | RX FPGA desde FTDI TX (M3) |
 | led_r_n | 11 | LED rojo activo bajo: fallo CPU |
 | led_g_n | 37 | LED verde activo bajo: HLT y UART vacía |
 
@@ -30,6 +31,8 @@ Desde raíz. Python 3.10+, GNU Make, Yosys, nextpnr-ice40 y Project IceStorm. En
 ```sh
 make test-soc
 make fpga
+# Alternativa con monitor interactivo:
+make fpga-os
 ```
 
 Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `build/synthesis.log` y `build/place-route.log`. No se permite ignorar fallos de timing. [Artefacto y resultados verificados en CI](../../docs/m2-validation.md). `make fpga FIRMWARE=firmware/soc_selftest.asm` recompila con el diagnóstico de SRAM y UART (122 B, salida OK seguida de LF en el SoC real; no en emulador M0, que no modela busy).
@@ -43,3 +46,5 @@ Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `buil
 5. Registrar revisión de placa, bitstream/commit, versión de herramientas, informe de timing, captura serial y potencia/energía medida con instrumentación adecuada, separando consumo de FTDI/LEDs/reguladores.
 
 La generación del bitstream y un timing aprobado en herramientas no demuestran que se haya programado o medido una placa física.
+
+Con `make fpga-os`, tras reset se espera `NexoOS 0.1` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.

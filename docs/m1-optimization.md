@@ -1,42 +1,44 @@
 # Optimización del núcleo y su memoria
 
-2026-12-30 · [issue #8](https://github.com/Dekeitt/nexo8/issues/8). Línea base: `5eba211`, el SoC de [M2](m2-validation.md) con la CPU de M1. La ISA v0.1 y las salidas de todas las cargas no cambian. Estas cifras son anteriores a la [ISA v0.2](memory-alu.md), que suma otra mejora.
+2026-12-31 · [issue #8](https://github.com/Dekeitt/nexo8/issues/8). Línea base: `2598b40`, el SoC de [M3](m3-validation.md) con la CPU de M1. "Ahora" incluye la [ISA v0.2](memory-alu.md); los programas v0.1 no cambian de resultado.
 
-**Resultado:** la misma tarea tarda la mitad en la iCEBreaker, con menos celdas. Son estimaciones de nextpnr, no medidas en placa.
+**Resultado:** la misma tarea tarda menos de la mitad en la iCEBreaker, con menos celdas. Son estimaciones de nextpnr, no medidas en placa.
 
-| SoC completo, mediana de 9 semillas | iCEBreaker, M2 | iCEBreaker, ahora | ECP5 25F-6, M2 | ECP5, ahora |
+| SoC completo, mediana de 9 semillas | iCEBreaker, M3 | iCEBreaker, ahora | ECP5 25F-6, M3 | ECP5, ahora |
 |---|---:|---:|---:|---:|
-| Celdas | 763 | **706** | **852** | 885 |
-| Fmax estimada (MHz) | 21,0 | **21,6** | **73,8** | 65,3 |
-| boot (µs) | 18,93 | **9,83** | 5,40 | **3,25** |
-| arithmetic256 (µs) | 183,30 | **83,35** | 52,24 | **27,53** |
-| copy256 (µs) | 584,97 | **285,06** | 166,70 | **94,16** |
-| atom (µs) | 698,29 | **345,13** | 199,00 | **114,00** |
+| Celdas | 1.002 | **948** | **1.216** | 1.235 |
+| Fmax estimada (MHz) | 18,5 | **20,6** | 64,7 | 65,0 |
+| boot (µs) | 21,48 | **10,32** | 6,16 | **3,26** |
+| arithmetic256 (µs) | 207,93 | **87,45** | 59,60 | **27,65** |
+| copy256 (µs) | 663,57 | **299,08** | 190,19 | **94,57** |
+| Atom, código v0.1 (µs) | 792,12 | **362,09** | 227,04 | **114,49** |
+| Atom, código v0.2 (µs) | — | **315,52** | — | **99,77** |
 
-Tiempos a la Fmax estimada y sin contar esperas de la UART. A los 12 MHz fijos de la placa la mejora es la de los ciclos: entre 1,9 y 2,1 veces. **En ECP5 el reloj baja un 12 % y el área sube un 4 %**: allí toda la ganancia viene de los ciclos.
+Tiempos a la Fmax estimada y sin contar esperas de la UART. A los 12 MHz fijos de la placa la mejora es la de los ciclos: entre 1,9 y 2,1 veces, y 2,3 en Atom con v0.2.
 
-El mensaje de arranque real apenas cambia (11.479 → 11.466 ciclos): lo limitan los 115.200 baudios.
+**Lo que depende del puerto serie apenas cambia.** NexoOS llega al primer prompt en 22.806 ciclos (antes 22.825) y completa su sesión de prueba en 548.946 (antes 551.314): lo limitan los 115.200 baudios.
 
 ## Decisiones
 
-**1. Un sumador en la ALU.** `a − b` es `a + ~b + 1`, y su acarreo ya es C. Por sí solo ahorra 36 celdas en la iCEBreaker y 39 en ECP5 sin cambiar el reloj. El mismo sumador calcula ahora también INX y la parte baja de la dirección indexada.
+**1. Un sumador en la ALU.** `a − b` es `a + ~b + 1`, y su acarreo ya es C. Por sí solo ahorra 42 celdas en la iCEBreaker y 58 en ECP5 sin cambiar el reloj. El mismo sumador calcula ahora también INX y la parte baja de la dirección indexada.
 
 **2. EXEC solapado con el fetch siguiente.** M1 dejaba el bus libre un ciclo por instrucción. Ahora el resultado se calcula mientras se lee el opcode siguiente. No hacen falta ni vaciado ni adelantamiento de datos: ese fetch siempre es el correcto, y durante él nadie lee A, X, Z ni C. Sin esperas, los ciclos son exactamente las transacciones de bus, y el bus nunca está libre.
 
 **3. Sin cola de prefetch en la CPU.** Consecuencia de lo anterior: con una transacción en curso y el bus siempre ocupado no queda hueco que aprovechar, y cada byte leído de más tras un salto costaría un ciclo. Es el argumento, no una medida: no se ha construido una cola.
 
-**4. Lectura adelantada en el SoC.** La memoria síncrona responde un ciclo después, así que cada lectura costaba dos. `rtl/soc/bus.sv` pide el byte `n+1` de ROM al entregar el `n`. En RAM aprovecha que cada acceso ya trae dos bytes, y pide la palabra siguiente al entregar el impar. ROM y RAM llevan su propia cuenta, de modo que leer o guardar datos en RAM no interrumpe el código en ROM. Solo se adelanta dentro de ROM y RAM: **FF00/FF01 solo ven peticiones reales de la CPU**, y el banco falla si no es así. Escribir en RAM descarta lo adelantado.
+**4. Lectura adelantada en el SoC.** La memoria síncrona responde un ciclo después, así que cada lectura costaba dos. `rtl/soc/bus.sv` pide el byte `n+1` de ROM al entregar el `n`. En RAM aprovecha que cada acceso ya trae dos bytes, y pide la palabra siguiente al entregar el impar. ROM y RAM llevan su propia cuenta, de modo que leer o guardar datos en RAM no interrumpe el código en ROM. Solo se adelanta dentro de ROM y RAM: **los registros de E/S solo ven peticiones reales de la CPU**: adelantar una lectura de FF02 perdería un byte recibido. Escribir en RAM descarta lo adelantado.
 
 **5. Dirección de bus en un registro.** En M1 el cálculo de la dirección iba delante de la memoria en el mismo ciclo. SP se guarda en 14 bits, suficientes para todo valor alcanzable.
 
 ## Ciclos
 
-| Carga | M2, bus ideal | Ahora, bus ideal | M2, SoC | Nueva CPU, bus de M2 | Ahora, SoC |
+| Carga | M3, bus ideal | Ahora, bus ideal | M3, SoC | Nueva CPU, bus de M3 | Ahora, SoC |
 |---|---:|---:|---:|---:|---:|
 | boot | 234 | 175 | 398 | 339 | **212** |
 | arithmetic256 | 2.312 | 1.541 | 3.853 | 3.082 | **1.797** |
 | copy256 | 7.429 | 5.379 | 12.296 | 10.246 | **6.146** |
-| atom | 8.793 | 6.537 | 14.678 | 12.422 | **7.441** |
+| Atom, código v0.1 | 8.793 | 6.537 | 14.678 | 12.422 | **7.441** |
+| Atom, código v0.2 | — | 5.722 | — | 11.003 | **6.484** |
 
 Con las esperas pseudoaleatorias de M1 (WAIT=3 / WAIT=7) y las mismas semillas: boot 438 / 785, arithmetic256 3.853 / 6.938, copy256 13.447 / 24.202. Los ciclos de espera no cambian; desaparecen los internos.
 
@@ -44,16 +46,16 @@ Con las esperas pseudoaleatorias de M1 (WAIT=3 / WAIT=7) y las mismas semillas: 
 
 | Yosys 0.33, `-flatten` | Celdas genéricas | LUT4 UP5K | FF UP5K |
 |---|---:|---:|---:|
-| M2 | 1.486 | 502 | 101 |
-| M2, con puertos de retiro | 1.536 | 511 | 142 |
-| Ahora | 1.324 | 435 | 106 |
-| Ahora, con puertos de retiro | 1.428 | 470 | 147 |
+| M3 | 1.486 | 502 | 101 |
+| M3, con puertos de retiro | 1.536 | 511 | 142 |
+| Ahora | 1.369 | 440 | 106 |
+| Ahora, con puertos de retiro | 1.462 | 474 | 147 |
 
-La traza cuesta 35 LUT4 y 41 FF. El SoC no la conecta y la síntesis la elimina: no hay dos versiones del núcleo.
+La traza cuesta 34 LUT4 y 41 FF. El SoC no la conecta y la síntesis la elimina: no hay dos versiones del núcleo.
 
 ## Densidad con código real
 
-Nexo8 aún no tiene monitor. Como código real se ha reescrito el [AtomOS H01](https://github.com/Dekeitt/AtomOS) en ISA v0.1 (la actual `firmware/atom.asm` ya usa v0.2): consola, editor, guardado protegido de dos copias e intérprete. Con las mismas teclas imprime byte a byte lo mismo que la ROM original. Las teclas salen de un guion en ROM, porque no hay UART RX, y los registros están en RAM.
+Hecho antes de que existiera NexoOS. Como código real se reescribió el [AtomOS H01](https://github.com/Dekeitt/AtomOS) en ISA v0.1 (la actual `firmware/atom.asm` ya usa v0.2): consola, editor, guardado protegido de dos copias e intérprete. Con las mismas teclas imprime byte a byte lo mismo que la ROM original. Las teclas salen de un guion en ROM, porque entonces no había UART RX, y los registros están en RAM.
 
 | | AtomOS H01, W65C02 | Port, Nexo8 v0.1 |
 |---|---:|---:|
@@ -76,7 +78,7 @@ El W65C02 incluye el sondeo de su ACIA. No es una comparación entre chips.
 - No hay desplazamiento a la derecha: sacar un dígito hexadecimal cuesta un bucle de restas.
 - El direccionamiento indirecto no ha hecho falta: los registros caben en una página y basta X. Un cargador o un sistema de archivos puede cambiarlo.
 
-El primer punto se resolvió después en la [ISA v0.2](memory-alu.md). La tabla supone direcciones de un byte en las tres filas; lo implementado usa 16 bits y ahorra algo menos. Es una sola carga y el port no está optimizado a fondo; hay que repetirlo con el monitor de M3.
+El primer punto se resolvió después en la [ISA v0.2](memory-alu.md). La tabla supone direcciones de un byte en las tres filas; lo implementado usa 16 bits y ahorra algo menos. Es una sola carga y el port no está optimizado a fondo; falta repetirlo con NexoOS, que hoy no usa las instrucciones nuevas: todas sus comparaciones y restas son con constantes.
 
 ## Probado y descartado
 
@@ -94,10 +96,10 @@ De [dekeOS](https://github.com/Dekeitt/DekeOS) y [NanoOS](https://github.com/Dek
 ## Verificación
 
 - 786.432 vectores de ALU, y equivalencia con la ALU de M1 demostrada por SAT para toda entrada.
-- 325 simulaciones comparadas evento a evento con el emulador: 65 programas; bus ideal con esperas 0/3/7, y el bus del SoC con RAM portable y con SPRAM. 27/27 opcodes.
+- 450 simulaciones comparadas evento a evento con el emulador: 90 programas; bus ideal con esperas 0/3/7, y el bus del SoC con RAM portable y con SPRAM. 34/34 opcodes.
 - Invariantes demostrados por inducción para cualquier comportamiento del bus: límites de pila, dirección registrada y petición estable en espera. No es una prueba completa de la CPU.
-- Pruebas del SoC de M2 completas: toda la RAM, permisos, UART por el pin y placa. El banco exige ahora la latencia exacta de cada lectura.
-- Reset con escritura pendiente y desde HALT. 22 pruebas de Python.
+- Pruebas del SoC de M2 y de NexoOS (M3) completas: toda la RAM, permisos, UART por los pines, temporizador y placa. La sesión de NexoOS da los mismos bytes que antes, salvo el reloj. El banco exige ahora la latencia exacta de cada lectura.
+- Reset con escritura pendiente y desde HALT. 32 pruebas de Python.
 - Pruebas de mutación manuales: se rompió el diseño a propósito para confirmar que las pruebas fallan.
 
 Los casos nuevos cubren lo que puede romper el adelanto: código que sobrescribe la instrucción siguiente, dato que se escribe tras adelantarse, paso de ROM a RAM y fallo de bus mientras se ejecuta la instrucción anterior.
@@ -111,6 +113,6 @@ Herramientas: Yosys 0.33, Icarus 12.0, nextpnr 0.6. Las pruebas formales pasan t
 
 ## Límites
 
-- Fmax es una estimación de la herramienta, con una dispersión entre semillas de ±3 % en UP5K y ±5 % en ECP5. ECP5 va sin restricciones de pines.
-- El camino crítico está cerca de 46 ns en UP5K: sobra para 12 MHz, pero queda trabajo si se quiere subir el reloj.
+- Fmax es una estimación de la herramienta, con una dispersión entre semillas de hasta ±3 % en UP5K y ±8 % en ECP5. ECP5 va sin restricciones de pines.
+- El camino crítico está cerca de 49 ns en UP5K: sobra para 12 MHz, pero queda trabajo si se quiere subir el reloj.
 - **Energía sin medir.** Menos ciclos y las mismas transacciones apuntan a menos energía por tarea, pero la lectura adelantada hace accesos de memoria que luego no se usan.

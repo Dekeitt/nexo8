@@ -25,7 +25,7 @@ module tb_system #(
         .retire_valid(retire), .retire_pc(retire_pc), .retire_opcode(retire_opcode),
         .pc(pc), .sp(sp), .a(a), .x(x), .z(z), .c(c));
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM), .CLK_HZ(1), .BAUD(1))
-        fabric(.clk(clk), .rst(rst), .valid(valid), .wr(wr), .addr(addr),
+        fabric(.clk(clk), .rst(rst), .uart_rx(1'b1), .valid(valid), .wr(wr), .addr(addr),
         .wdata(wdata), .ready(ready), .error(err), .rdata(rdata), .init_done(done),
         .uart_tx(tx), .uart_busy(busy));
 

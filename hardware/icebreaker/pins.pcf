@@ -4,3 +4,4 @@ set_io btn_n 10
 set_io uart_tx 9
 set_io led_r_n 11
 set_io led_g_n 37
+set_io uart_rx 6

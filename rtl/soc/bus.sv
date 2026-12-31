@@ -4,8 +4,8 @@
 // brings a 16-bit word, and accepting its odd byte starts reading the next one.
 // So sequential reads do not wait. RAM writes and ready MMIO take one cycle.
 //
-// Only ROM and RAM are read ahead. FF00/FF01 react to the accepted request alone,
-// so speculation has no side effect. Each memory remembers its own address: data
+// Only ROM and RAM are read ahead. I/O registers react to the accepted request
+// alone, so speculation cannot pop the receiver or capture the timer. Each memory remembers its own address: data
 // accesses to RAM do not disturb the instruction stream from ROM.
 module nexo8_soc_bus #(
     parameter ROM_FILE = "build/boot.hex",
@@ -13,7 +13,7 @@ module nexo8_soc_bus #(
     parameter integer CLK_HZ = 12_000_000,
     parameter integer BAUD = 115_200
 )(
-    input logic clk, rst,
+    input logic clk, rst, uart_rx,
     input logic valid, wr,
     input logic [15:0] addr,
     input logic [7:0] wdata,
@@ -28,7 +28,10 @@ module nexo8_soc_bus #(
     logic [12:0] rom_held, rom_addr;
     logic [11:0] ram_held;
     logic rom_valid, ram_valid;
-    logic rom_en, ram_en, tx_start;
+    logic rom_en, ram_en, tx_start, rx_pop, rx_clear, rx_flush, timer_capture;
+    wire rx_available, framing, overrun;
+    wire [7:0] rx_data, timer_low, timer_high;
+    logic [7:0] io_data;
     logic [11:0] ram_addr;
     logic [1:0] ram_we;
     logic [15:0] ram_d;
@@ -47,13 +50,22 @@ module nexo8_soc_bus #(
         .clk(clk), .rst(rst || !init_done), .start(tx_start),
         .data(wdata), .tx(uart_tx), .busy(uart_busy));
 
+    nexo8_uart_rx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) receiver (
+        .clk(clk), .rst(rst || !init_done), .rx(uart_rx), .pop(rx_pop),
+        .clear_errors(rx_clear), .flush(rx_flush), .available(rx_available),
+        .data(rx_data), .framing(framing), .overrun(overrun));
+    nexo8_timer #(.CLK_HZ(CLK_HZ)) timer (
+        .clk(clk), .rst(rst || !init_done), .capture(timer_capture),
+        .low(timer_low), .high(timer_high));
+
     always_comb begin
         ready = 1'b0; error = 1'b0;
         rom_en = 1'b0; ram_en = 1'b0; ram_we = 2'b00;
         rom_addr = rom_hit ? rom_held + 13'd1 : addr[12:0];
         ram_addr = (ram_hit && !wr) ? ram_held + 12'd1 : addr[12:1];
         ram_d = {wdata, wdata};
-        tx_start = 1'b0;
+        tx_start = 1'b0; rx_pop = 1'b0; rx_clear = 1'b0;
+        rx_flush = 1'b0; timer_capture = 1'b0;
         if (!rst) begin
             if (!init_done) begin
                 // Clear exactly 4096 physical words in 4096 cycles.
@@ -75,7 +87,16 @@ module nexo8_soc_bus #(
                     tx_start = !uart_busy;
                 end else begin
                     ready = 1'b1;
-                    error = !(addr == UART_STATUS && !wr);
+                    if (wr) begin
+                        error = addr != 16'hff03;
+                        rx_clear = !error && wdata[0];
+                        rx_flush = !error && wdata[1];
+                    end else begin
+                        error = !(addr == UART_STATUS || addr == 16'hff02 ||
+                                  addr == 16'hff04 || addr == 16'hff05);
+                        rx_pop = addr == 16'hff02;
+                        timer_capture = addr == 16'hff04;
+                    end
                 end
             end
         end
@@ -83,7 +104,14 @@ module nexo8_soc_bus #(
     // Independent of ready and error, to keep the data path short.
     assign rdata = select_rom ? rom_q
                  : select_ram ? (addr[0] ? ram_q[15:8] : ram_q[7:0])
-                 : {7'b0, !uart_busy};
+                 : io_data;
+    always_comb case (addr[2:0])
+        3'd1: io_data = {4'b0, overrun, framing, rx_available, !uart_busy};
+        3'd2: io_data = rx_data;
+        3'd4: io_data = timer_low;
+        3'd5: io_data = timer_high;
+        default: io_data = 8'h00;
+    endcase
 
     always_ff @(posedge clk) begin
         if (rst) begin

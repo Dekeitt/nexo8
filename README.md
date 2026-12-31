@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**ISA v0.2 experimental / M2** · CPU validada en M1, SoC RTL con ROM, RAM, UART TX y reset seguro. Objetivo FPGA iCEBreaker con bitstream generado y timing verificado por herramientas ([resultados M2](docs/m2-validation.md)). Sin ciclos muertos y con lectura adelantada, las cargas de prueba tardan la mitad que en la primera versión del SoC ([medidas](docs/m1-optimization.md)). La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md). La demo no es un sistema operativo. [Resultados M1](docs/m1-validation.md). Programación de una placa y medición eléctrica pendientes.
+**ISA v0.2 experimental / M3** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.1](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md). Interrupciones, almacenamiento, multitarea y programación/medición en placa física pendientes.
 
 ## Prueba rápida
 
@@ -31,13 +31,24 @@ python3 benchmarks/run.py
 
 La demo imprime `NEXO8 BOOT` por la UART virtual y se detiene. Los contadores son de instrucciones retiradas y transacciones de bus, no ciclos reales ni vatios.
 
+Para entrar en la consola NexoOS:
+
+```sh
+mkdir -p build
+python3 tools/assemble.py os/nexoos.asm -o build/nexoos.bin
+python3 -m emulator.nexo8_os build/nexoos.bin
+```
+
+Escribir `help`, `info`, `mem`, `time` o `halt`. Ver [protocolos y ABI](os/README.md).
+
 ### Validación y compilación FPGA
 
 Con Icarus Verilog, Yosys, nextpnr-ice40 y IceStorm instalados:
 
 ```sh
 make test-soc
-make fpga
+make test-os
+make fpga-os
 ```
 
 Consulta [instrucciones de la placa](hardware/icebreaker/README.md) y el contrato [SoC M2](docs/soc-m2.md).
@@ -59,7 +70,7 @@ flowchart TD
 |---|---|
 | CPU y conjunto de instrucciones | [ISA v0.2](docs/isa.md) |
 | SoC, memoria, GPU y PCB | [Arquitectura](docs/architecture.md) |
-| Sistema operativo y ABI | [NexoOS](os/README.md) |
+| Sistema operativo y ABI | [NexoOS](os/README.md) · [Investigación M3](docs/m3-os-research.md) |
 | Métricas y metodología | [Rendimiento](docs/benchmarks.md) |
 | Fases y criterios de aceptación | [Hoja de ruta](docs/roadmap.md) |
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |

@@ -70,3 +70,26 @@ jobs:
             build/synthesis.log
             build/place-route.log
           if-no-files-found: error
+  os:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: UART RX, timer and pin-level OS execution
+        run: python3 tests/os_integration.py
+  fpga_os:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm make
+      - name: Build NexoOS iCEBreaker bitstream and verify timing
+        run: make fpga-os
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexo8-os-icebreaker
+          path: |
+            build/nexo8-icebreaker.bin
+            build/icebreaker-report.json
+            build/synthesis.log
+            build/place-route.log
+          if-no-files-found: error

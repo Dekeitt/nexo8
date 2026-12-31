@@ -26,7 +26,7 @@ Siguientes cargas: CRC, consola interactiva, movimiento de teselas, lectura de a
 
 Medido ejecutando `python3 benchmarks/run.py` con Python 3.12.16; las tres cargas comprobaron su salida. Los 28 B del boot incluyen código y mensaje de prueba, no un SO.
 
-## Máquina actual frente a M2
+## Máquina actual frente a M3
 
 `benchmarks/rtl.py` y `benchmarks/density.py`: [optimización](m1-optimization.md) e [ISA v0.2](memory-alu.md).
 
