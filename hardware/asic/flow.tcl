@@ -72,6 +72,10 @@ check_placement -verbose
 write_db $out/placed.odb
 
 ### ROUTING: run.py can start again from here.
+if {$chip} {
+    # Each clock net asks for twice the space around it. There are a thousand, one for every gate, and they do not fit.
+    foreach net [[ord::get_db_block] getNets] { if {[$net getNonDefaultRule] != {NULL}} { $net setNonDefaultRule NULL } }
+}
 global_route -congestion_iterations 50
 # On the whole chip this repair fails before the detailed routes exist, so it waits for them.
 if {!$chip} { repair_antennas sky130_fd_sc_hd__diode_2 }
