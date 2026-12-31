@@ -1,6 +1,6 @@
-# NexoOS 0.1 — monitor ROM
+# NexoOS 0.2 — monitor ROM
 
-Sistema mínimo original para la ISA Nexo8 v0.1. Arranca en ROM, ofrece una consola UART interactiva, carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. **No** es todavía un SO multitarea, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
+Sistema mínimo original para la ISA Nexo8 v0.2. Arranca en ROM, ofrece una consola UART interactiva, carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. **No** es todavía un SO multitarea, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
 ## Ejecutar sin FPGA
 
@@ -29,14 +29,14 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (1164 B) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (1183 B) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Libre |
 | 2100–21FF | 256 | Página de aplicación, carga 1–255 bytes |
 | 2200–3EFF | 7424 | Libre |
 | 3F00–3FFF | 256 | Reserva de pila descendente, SP inicial 4000h |
 
-RAM libre fuera de las reservas: 7616 B (92,97%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. La ISA admite 27 opcodes, sin extensiones para este monitor.
+RAM libre fuera de las reservas: 7616 B (92,97%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. La ISA v0.2 añade 4 instrucciones a las 27 anteriores: WFE, EI, DI, IRET. El monitor utiliza WFE y DI; mantiene ABI y páginas existentes.
 
 ## ABI v0.1 experimental
 
@@ -67,6 +67,6 @@ El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploade
 
 [Comparativa de AtomOS, FUZIX, Collapse OS y Contiki](../docs/m3-os-research.md).
 
-- IRQ y mecanismos de espera de bajo consumo, con benchmark de polling vs interrupción y preservación de registros.
+- [IRQ, contexto sombra y WFE](../docs/events-m3.md) implementados. Medir potencia real; ampliar el bucle de eventos a handlers cooperativos.
 - ABI de eventos, almacenamiento persistente, planificación cooperativa si hay cargas que la justifiquen.
 - Medir latencia, potencia y estabilidad en FPGA física. Validar portabilidad de otros SO solo con su ISA y licencia verificadas.

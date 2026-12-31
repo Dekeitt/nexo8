@@ -2,6 +2,7 @@
 module tb_timer;
     logic clk=0,rst=1,capture=0;
     wire [7:0] low,high;
+    wire tick_due;
     nexo8_timer #(.CLK_HZ(2000)) dut(.*);
     always #5 clk=~clk;
     initial begin

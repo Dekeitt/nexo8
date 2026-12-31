@@ -4,7 +4,9 @@
 // One outstanding memory transaction. Acceptance = valid && ready at a rising edge.
 // The address, write qualifier and write data remain stable under backpressure.
 module nexo8_cpu (
-    input  logic        clk, rst,
+    input  logic        clk, rst, event_pending,
+    output wire         sleeping,
+    output logic        irq_enabled, irq_active,
     output logic        bus_valid, bus_write,
     output logic [15:0] bus_addr,
     output logic [7:0]  bus_wdata,
@@ -26,7 +28,7 @@ module nexo8_cpu (
     typedef enum logic [3:0] {
         FETCH, IMM8, IMM16_LO, IMM16_HI, EXEC,
         MEM_READ, MEM_WRITE, PUSH_A, POP_A,
-        CALL_HI, CALL_LO, RET_LO, RET_HI, STOP
+        CALL_HI, CALL_LO, RET_LO, RET_HI, STOP, SLEEP, IRQ_ENTRY
     } state_t;
     state_t state;
     logic [15:0] instruction_pc, operand;
@@ -36,11 +38,18 @@ module nexo8_cpu (
     logic [7:0] alu_result;
     logic alu_z, alu_c;
     logic accepted;
+    // One non-nesting hardware shadow context. No stack memory access on entry.
+    logic [15:0] saved_pc;
+    logic [7:0] saved_a, saved_x;
+    logic saved_z, saved_c;
+    localparam logic [15:0] IRQ_VECTOR = 16'h000f;
+    wire take_irq = irq_enabled && !irq_active && event_pending;
+    assign sleeping = state == SLEEP;
 
     // 0/1/2 = operand bytes; 3 = illegal opcode.
     function automatic logic [1:0] operand_bytes(input logic [7:0] op);
         case (op)
-            8'h00, 8'h01, 8'h14, 8'h17, 8'h18,
+            8'h00, 8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h14, 8'h17, 8'h18,
             8'h36, 8'h37, 8'h38: operand_bytes = 2'd0;
             8'h10, 8'h13, 8'h20, 8'h21, 8'h22,
             8'h23, 8'h24, 8'h25, 8'h26: operand_bytes = 2'd1;
@@ -113,7 +122,7 @@ module nexo8_cpu (
             retire_valid <= 1'b1;
             retire_pc <= instruction_pc;
             retire_opcode <= opcode;
-            state <= FETCH;
+            if (take_irq) state <= IRQ_ENTRY; else state <= FETCH;
         end
     endtask
     task automatic raise_fault(input logic [2:0] reason);
@@ -135,6 +144,8 @@ module nexo8_cpu (
             halted <= 1'b0; faulted <= 1'b0; fault_code <= 3'd0;
             retire_valid <= 1'b0; retire_pc <= 16'h0000;
             retire_opcode <= 8'h00;
+            irq_enabled <= 0; irq_active <= 0;
+            saved_pc <= 0; saved_a <= 0; saved_x <= 0; saved_z <= 0; saved_c <= 0;
         end else begin
             retire_valid <= 1'b0;
             // A failed transaction has no transfer side effect. Prior accepted
@@ -176,6 +187,30 @@ module nexo8_cpu (
                                 finish_instruction();
                                 halted <= 1'b1;
                                 state <= STOP;
+                            end
+                            8'h02: begin // WFE retires once; wake without IRQ if IE=0.
+                                finish_instruction();
+                                state <= SLEEP;
+                            end
+                            8'h03: begin // EI; no nesting even if handler executes EI.
+                                finish_instruction();
+                                if (!irq_active) begin
+                                    irq_enabled <= 1;
+                                    if (event_pending) state <= IRQ_ENTRY; else state <= FETCH;
+                                end
+                            end
+                            8'h04: begin // DI must win over a pending request.
+                                irq_enabled <= 0;
+                                finish_instruction(); state <= FETCH;
+                            end
+                            8'h05: begin // IRET only valid in a handler.
+                                if (!irq_active) raise_fault(F_OPCODE);
+                                else begin
+                                    pc <= saved_pc; a <= saved_a; x <= saved_x;
+                                    z <= saved_z; c <= saved_c;
+                                    irq_active <= 0; irq_enabled <= 1;
+                                    finish_instruction(); state <= FETCH;
+                                end
                             end
                             8'h10: begin // LDI
                                 a <= operand[7:0]; z <= (operand[7:0] == 8'h00);
@@ -266,6 +301,16 @@ module nexo8_cpu (
                     RET_HI: if (accepted) begin
                         sp <= sp + 16'd1; pc <= {bus_rdata, ret_low};
                         finish_instruction();
+                    end
+                    SLEEP: if (event_pending) begin
+                        if (take_irq) state <= IRQ_ENTRY; else state <= FETCH;
+                    end
+                    IRQ_ENTRY: begin
+                        // All effects of the preceding instruction have committed.
+                        saved_pc <= pc; saved_a <= a; saved_x <= x;
+                        saved_z <= z; saved_c <= c;
+                        pc <= IRQ_VECTOR; irq_enabled <= 0; irq_active <= 1;
+                        state <= FETCH;
                     end
                     STOP: begin end
                     default: raise_fault(F_OPCODE);

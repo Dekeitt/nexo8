@@ -10,12 +10,14 @@ test:
 	$(PYTHON) tests/rtl_equivalence.py
 	$(PYTHON) tests/soc_integration.py
 	$(PYTHON) tests/os_integration.py
+	$(PYTHON) tests/events_integration.py
 
 test-soc:
 	$(PYTHON) tests/soc_integration.py
 
 test-os:
 	$(PYTHON) tests/os_integration.py
+	$(PYTHON) tests/events_integration.py
 
 fpga-os:
 	$(MAKE) fpga FIRMWARE=os/nexoos.asm

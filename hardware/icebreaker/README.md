@@ -47,4 +47,4 @@ Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `buil
 
 La generación del bitstream y un timing aprobado en herramientas no demuestran que se haya programado o medido una placa física.
 
-Con `make fpga-os`, tras reset se espera `NexoOS 0.1` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
+Con `make fpga-os`, tras reset se espera `NexoOS 0.2` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.

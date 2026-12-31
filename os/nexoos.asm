@@ -1,12 +1,16 @@
-; NexoOS 0.1, original bare-metal ROM monitor. Keep the four ABI entries fixed.
+; NexoOS 0.2, original bare-metal ROM monitor. Keep the four ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
   JMP ticklo     ; 0009: snapshot milliseconds, A low
   JMP tickhi     ; 000c: A high from snapshot
+  JMP unexpected_irq ; 000f: ROM IRQ vector (monitor runs with IE=0)
 boot:
   CALL banner
 prompt:
+  DI
+  LDI 1
+  STA 0xff06     ; RX data/errors can wake WFE without IRQ
   CALL prompt_text
   LDX 0
   LDI 0
@@ -268,14 +272,21 @@ getc:
   JNZ getc_error
   LDA 0xff01
   AND 2
-  JZ getc
+  JZ getc_wait
   LDA 0xff02
   CMP 0               ; carry set for any received byte
   RET
+getc_wait:
+  WFE              ; mask is RX, level sensitive: no check/sleep lost wakeup
+  JMP getc
 getc_error:
   LDI 0
   CMP 1               ; carry clear
   RET
+unexpected_irq:
+  LDI 0
+  STA 0xff06       ; disable sources defensively; applications must not EI
+  IRET
 ticklo:
   LDA 0xff04
   RET
@@ -321,7 +332,7 @@ banner_loop:
 banner_done:
   RET
 banner_data:
-  .ascii "NexoOS 0.1\r\n"
+  .ascii "NexoOS 0.2\r\n"
   .byte 0
 
 prompt_text:

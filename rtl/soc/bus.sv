@@ -14,7 +14,7 @@ module nexo8_soc_bus #(
     output logic ready, error,
     output logic [7:0] rdata,
     output logic init_done,
-    output wire uart_tx, uart_busy
+    output wire uart_tx, uart_busy, event_pending
 );
     localparam logic [15:0] UART_TX = 16'hff00, UART_STATUS = 16'hff01;
     typedef enum logic [1:0] {IDLE, ROM_RESPONSE, RAM_RESPONSE} state_t;
@@ -24,6 +24,12 @@ module nexo8_soc_bus #(
     logic rom_en, ram_en, tx_start, rx_pop, rx_clear, rx_flush, timer_capture;
     wire rx_available, framing, overrun;
     wire [7:0] rx_data, timer_low, timer_high;
+    wire tick_due;
+    logic timer_pending;
+    logic [1:0] event_mask;
+    logic mask_write, timer_ack;
+    wire [1:0] event_status = {timer_pending, rx_available || framing || overrun};
+    assign event_pending = |(event_status & event_mask);
     logic [11:0] ram_addr;
     logic [1:0] ram_we;
     logic [15:0] ram_d;
@@ -46,7 +52,18 @@ module nexo8_soc_bus #(
         .data(rx_data), .framing(framing), .overrun(overrun));
     nexo8_timer #(.CLK_HZ(CLK_HZ)) timer (
         .clk(clk), .rst(rst || !init_done), .capture(timer_capture),
-        .low(timer_low), .high(timer_high));
+        .low(timer_low), .high(timer_high), .tick_due(tick_due));
+
+    // Timer events coalesce; a fresh tick wins over simultaneous W1C. RX is
+    // a level event cleared by consuming data/clearing UART errors.
+    always_ff @(posedge clk) begin
+        if (rst || !init_done) begin event_mask <= 0; timer_pending <= 0; end
+        else begin
+            if (mask_write) event_mask <= wdata[1:0];
+            if (tick_due) timer_pending <= 1;
+            else if (timer_ack) timer_pending <= 0;
+        end
+    end
 
     always_comb begin
         ready = 1'b0; error = 1'b0; rdata = 8'h00;
@@ -54,6 +71,7 @@ module nexo8_soc_bus #(
         ram_addr = addr[12:1]; ram_d = {wdata, wdata};
         tx_start = 1'b0; rx_pop = 1'b0; rx_clear = 1'b0;
         rx_flush = 1'b0; timer_capture = 1'b0;
+        mask_write = 1'b0; timer_ack = 1'b0;
         if (!rst) begin
             if (!init_done) begin
                 // Clear exactly 4096 physical words in 4096 cycles.
@@ -91,6 +109,10 @@ module nexo8_soc_bus #(
                             ready = 1'b1; rdata = timer_low; timer_capture = 1'b1;
                         end else if (addr == 16'hff05 && !wr) begin
                             ready = 1'b1; rdata = timer_high;
+                        end else if (addr == 16'hff06) begin
+                            ready = 1'b1; rdata = {6'b0,event_mask}; mask_write = wr;
+                        end else if (addr == 16'hff07) begin
+                            ready = 1'b1; rdata = {6'b0,event_status}; timer_ack = wr && wdata[1];
                         end else begin
                             ready = 1'b1; error = 1'b1;
                         end
