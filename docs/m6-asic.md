@@ -14,7 +14,7 @@ Es un estudio previo: puertas genéricas con Yosys, sin biblioteca de un proceso
 | GPU | 355 | 3.281 | 23.038 | 5,8 |
 | SoC completo | 846 | 7.222 | 52.760 | 13,2 |
 
-No incluye memorias, árbol de reloj, amplificadores ni circuitería de prueba.
+Con Yosys 0.33; la versión del CI da un 4 % menos. No incluye memorias, árbol de reloj, amplificadores ni circuitería de prueba.
 
 | Memoria | Tamaño | Accesos por ciclo |
 |---|---:|---|
