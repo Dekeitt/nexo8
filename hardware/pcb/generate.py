@@ -151,7 +151,8 @@ for n, rail, top, bottom in ((1, "1V2", "100k 1%", "100k 1%"), (2, "3V3", "453k 
     p.two(f"L{n}", "2.2u", f"SW_{rail}", f"+{rail}", "Inductor_SMD:L_1210_3225Metric")
     p.two(f"R{2 * n + 1}", top, f"+{rail}", f"FB_{rail}"); p.two(f"R{2 * n + 2}", bottom, f"FB_{rail}", "GND")
     p.two(f"C{3 * n}", "6.8p", f"+{rail}", f"FB_{rail}")
-    p.two(f"C{3 * n + 1}", "22u", f"+{rail}", "GND"); p.two(f"C{3 * n + 2}", "100n", f"+{rail}", "GND")
+    p.two(f"C{3 * n + 1}", {"1V2": "22u", "3V3": "10u"}[rail], f"+{rail}", "GND")  # The regulator takes 10 to 47 uF on its whole rail.
+    p.two(f"C{3 * n + 2}", "100n", f"+{rail}", "GND")
 p.two("R7", "100k", "+5V", "PG_1V2")
 p.two("R8", "0", "+1V2", "+1V2_FPGA", "Resistor_SMD:R_0805_2012Metric"); p.two("R9", "0", "+3V3", "+3V3_FPGA", "Resistor_SMD:R_0805_2012Metric")
 p.two("R10", "1k", "+3V3", "LED_PWR"); p.two("D1", "verde", "GND", "LED_PWR")
@@ -175,12 +176,13 @@ u.part("U5", "Memory_EEPROM:93LCxxBxxOT", "93LC56B", "Package_TO_SOT_SMD:SOT-23-
     {"5": "EE_CS", "4": "EE_CLK", "3": "EE_DATA", "1": "EE_DO", "6": "+3V3", "2": "GND"}, (254, 60.96), mpn="93LC56BT-I/OT")
 u.part("Y1", "Device:Crystal_GND24", "12MHz", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm", {"1": "XTAL_IN", "3": "XTAL_OUT", "2 4": "GND"}, (330.2, 60.96))
 u.grid(218.44, 116.84, 13)
-u.two("R11", "12k 1%", "USB_REF", "GND"); u.two("R12", "10k", "+3V3", "USB_RESET_N"); u.two("R13", "10k", "+3V3", "EE_DATA"); u.two("R14", "2.2k", "EE_DO", "EE_DATA")
+u.two("R11", "12k 1%", "USB_REF", "GND"); u.two("R12", "10k", "+3V3", "USB_RESET_N"); u.two("R13", "10k", "+3V3", "EE_DO"); u.two("R14", "2.2k", "EE_DO", "EE_DATA")
+u.two("R35", "10k", "+3V3", "EE_CS"); u.two("R36", "10k", "+3V3", "EE_CLK")
 u.two("C9", "27p", "XTAL_IN", "GND"); u.two("C10", "27p", "XTAL_OUT", "GND")
 for i, (a, b, value) in enumerate((("FT_SCK", "FLASH_SCK", "470"), ("FT_MOSI", "FLASH_IO0", "470"), ("FT_MISO", "FLASH_IO1", "470"), ("FT_CS_N", "FLASH_CS_N", "470"), ("FT_CDONE", "CDONE", "1k"), ("FT_CRESET_N", "CRESET_N", "4.7k"))):
     u.two(f"R{15 + i}", value, a, b)
 u.two("FB1", "600R", "+3V3", "+3V3_PHY"); u.two("FB2", "600R", "+3V3", "+3V3_PLL")
-for i, (value, net) in enumerate((("4.7u", "+3V3_PHY"), ("100n", "+3V3_PHY"), ("4.7u", "+3V3_PLL"), ("100n", "+3V3_PLL"), ("4.7u", "+1V8_USB"), ("100n", "+1V8_USB"), ("100n", "+1V8_USB"), ("100n", "+1V8_USB"),
+for i, (value, net) in enumerate((("4.7u", "+3V3_PHY"), ("100n", "+3V3_PHY"), ("4.7u", "+3V3_PLL"), ("100n", "+3V3_PLL"), ("3.3u", "+1V8_USB"), ("100n", "+1V8_USB"), ("100n", "+1V8_USB"), ("100n", "+1V8_USB"),
         ("4.7u", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"))): u.two(f"C{11 + i}", value, net, "GND")
 flag(u, "+3V3_PHY", "+3V3_PLL")
 
@@ -208,7 +210,7 @@ f.grid(45.72, 248.92, 42)
 f.two("R21", "47k", "+3V3", "CRESET_N"); f.two("R22", "10k", "+3V3", "CDONE"); f.two("R23", "10k", "+3V3", "FLASH_CS_N"); f.two("R24", "10k", "+3V3", "FLASH_IO2"); f.two("R25", "10k", "+3V3", "FLASH_IO3")
 f.two("R26", "10k", "+3V3", "FRAM_CS_N"); f.two("R27", "10k", "+3V3", "BUTTON_N"); f.two("R28", "100", "+1V2_FPGA", "VCC_PLL")
 f.two("R29", "1k", "+3V3", "LED_R_A"); f.two("D2", "rojo", "LED_R_N", "LED_R_A"); f.two("R30", "1k", "+3V3", "LED_G_A"); f.two("D3", "verde", "LED_G_N", "LED_G_A")
-for i, (value, net) in enumerate((("10u", "VCC_PLL"), ("100n", "VCC_PLL"), ("10u", "+1V2_FPGA"), ("100n", "+1V2_FPGA"), ("100n", "+1V2_FPGA"), ("10u", "+3V3_FPGA"), ("100n", "+3V3_FPGA"), ("100n", "+3V3_FPGA"), ("100n", "+3V3_FPGA"), ("100n", "+3V3_FPGA"),
+for i, (value, net) in enumerate((("10u", "VCC_PLL"), ("100n", "VCC_PLL"), ("10u", "+1V2_FPGA"), ("100n", "+1V2_FPGA"), ("100n", "+1V2_FPGA"), ("4.7u", "+3V3_FPGA"), ("100n", "+3V3_FPGA"), ("100n", "+3V3_FPGA"), ("100n", "+3V3_FPGA"), ("100n", "+3V3_FPGA"),
         ("100n", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"))): f.two(f"C{25 + i}", value, net, "GND")
 
 
@@ -221,7 +223,7 @@ for base, colour in ((16, "R"), (8, "G"), (0, "B")):
 pin_of = lambda d: 63 - d if d < 6 else 61 - d if d < 12 else 59 - d
 v.part("U9", "nexo8:TFP410", "TFP410PAP", "Package_QFP:Texas_TQFP-64-1EP_10x10mm_P0.5mm_EP8x8mm_Mask5x5mm_ThermalVias",
     {str(pin_of(d)): net for d, net in data.items()} | {"57": "DVI_CLK_S", "56": "GND", "2": "DVI_DE", "4": "DVI_HSYNC", "5": "DVI_VSYNC",
-     "1 12 33 3 9 10 15 49": "+3V3", "13 14 35 34 6 7 8 16 48 64 17 20 26 32 65": "GND", "18": "+3V3_VPLL", "23 29": "+3V3_TMDS", "19": "DVI_SWING", "11": "DVI_SENSE",
+     "1 12 33": "+3V3_DVDD", "3 9 10 15 49": "+3V3", "13 14 35 34 6 7 8 16 48 64 17 20 26 32 65": "GND", "18": "+3V3_VPLL", "23 29": "+3V3_TMDS", "19": "DVI_SWING", "11": "DVI_SENSE",
      "31": "TMDS2_P", "30": "TMDS2_N", "28": "TMDS1_P", "27": "TMDS1_N", "25": "TMDS0_P", "24": "TMDS0_N", "22": "TMDSC_P", "21": "TMDSC_N"}, (114.3, 111.76), mpn="TFP410PAP")
 v.part("J3", "Connector:HDMI_A", "Vídeo", "Connector_Video:HDMI_A_Molex_208658-1001_Horizontal",
     {"1": "TMDS2_P", "3": "TMDS2_N", "4": "TMDS1_P", "6": "TMDS1_N", "7": "TMDS0_P", "9": "TMDS0_N", "10": "TMDSC_P", "12": "TMDSC_N", "2 5 8 11 17 SH": "GND", "18": "+5V_VIDEO", "19": "VIDEO_HPD"},
@@ -232,9 +234,9 @@ for ref, y, a, b in (("U10", 60.96, "TMDS2", "TMDS1"), ("U11", 116.84, "TMDS0", 
         mpn="TPD4E02B04DQAR")
 v.grid(190.5, 175.26, 16)
 v.two("R31", "33", "DVI_CLK", "DVI_CLK_S"); v.two("R32", "510 1%", "+3V3_TMDS", "DVI_SWING"); v.two("R33", "4.7k", "+3V3", "DVI_SENSE"); v.two("R34", "100k", "VIDEO_HPD", "GND")
-v.two("F2", "0.1A", "+5V", "+5V_VIDEO", "Fuse:Fuse_1206_3216Metric"); v.two("FB3", "600R", "+3V3", "+3V3_TMDS"); v.two("FB4", "600R", "+3V3", "+3V3_VPLL")
-for i, (value, net) in enumerate((("100n", "+5V_VIDEO"), ("4.7u", "+3V3_TMDS"), ("100n", "+3V3_TMDS"), ("100n", "+3V3_TMDS"), ("4.7u", "+3V3_VPLL"), ("100n", "+3V3_VPLL"), ("4.7u", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"), ("100n", "+3V3"))): v.two(f"C{38 + i}", value, net, "GND")
-flag(v, "+3V3_TMDS", "+3V3_VPLL", "+5V_VIDEO")
+v.two("F2", "0.2A", "+5V", "+5V_VIDEO", "Fuse:Fuse_1206_3216Metric"); v.two("FB3", "600R", "+3V3", "+3V3_TMDS"); v.two("FB4", "600R", "+3V3", "+3V3_VPLL"); v.two("FB5", "600R", "+3V3", "+3V3_DVDD")
+for i, (value, net) in enumerate((("100n", "+5V_VIDEO"), ("4.7u", "+3V3_TMDS"), ("100n", "+3V3_TMDS"), ("100n", "+3V3_TMDS"), ("4.7u", "+3V3_VPLL"), ("100n", "+3V3_VPLL"), ("4.7u", "+3V3_DVDD"), ("100n", "+3V3_DVDD"), ("100n", "+3V3_DVDD"), ("100n", "+3V3_DVDD"), ("100n", "+3V3_VPLL"), ("100n", "+3V3_VPLL"))): v.two(f"C{38 + i}", value, net, "GND")
+flag(v, "+3V3_TMDS", "+3V3_VPLL", "+3V3_DVDD", "+5V_VIDEO")
 
 
 # ---- Files ------------------------------------------------------------------------------

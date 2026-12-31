@@ -58,4 +58,6 @@ pcb:
 	$(PYTHON) hardware/pcb/layout.py $(BUILD)/nexo8.net
 	kicad-cli pcb drc --schematic-parity --severity-error --exit-code-violations -o $(BUILD)/pcb-drc.rpt hardware/pcb/nexo8.kicad_pcb
 	$(PYTHON) tests/test_pcb.py $(BUILD)/nexo8.net
+	$(PYTHON) hardware/pcb/power.py
+	$(PYTHON) tests/test_pcb_power.py
 	kicad-cli sch export pdf -o hardware/pcb/nexo8.pdf hardware/pcb/nexo8.kicad_sch
