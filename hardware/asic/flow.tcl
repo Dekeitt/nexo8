@@ -31,7 +31,22 @@ repair_timing -setup
 detailed_placement
 
 repair_clock_inverters
-clock_tree_synthesis -buf_list {sky130_fd_sc_hd__clkbuf_4 sky130_fd_sc_hd__clkbuf_8 sky130_fd_sc_hd__clkbuf_16} -root_buf sky130_fd_sc_hd__clkbuf_16
+clock_tree_synthesis -buf_list {sky130_fd_sc_hd__clkbuf_4 sky130_fd_sc_hd__clkbuf_8} -root_buf sky130_fd_sc_hd__clkbuf_4
+# It gives every gated clock a tree of three buffers or more. The gate itself can drive its few registers.
+foreach gate [get_cells -quiet clock_gate_*] {
+    set name [get_property $gate full_name]
+    if {$name == "clock_gate_all"} continue
+    set buffers {}
+    set work [get_pins $name/GCLK]
+    while {[llength $work]} {
+        foreach cell [get_cells -of_objects [get_nets -of_objects [lindex $work 0]]] {
+            set cell [get_property $cell full_name]
+            if {[string match clkbuf_* $cell] && $cell ni $buffers} { lappend buffers $cell; lappend work [get_pins $cell/X] }
+        }
+        set work [lrange $work 1 end]
+    }
+    if {[llength $buffers]} { remove_buffers {*}$buffers }
+}
 set_propagated_clock [all_clocks]
 estimate_parasitics -placement
 repair_clock_nets

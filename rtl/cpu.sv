@@ -10,6 +10,7 @@
 module nexo8_cpu (
     input  logic        clk, rst, event_pending,
     output wire         sleeping,
+    output wire         quiet, // no register but retire_valid will change at the next edge
     output logic        irq_enabled, irq_active,
     output logic        bus_valid, bus_write,
     output logic [15:0] bus_addr,
@@ -56,6 +57,7 @@ module nexo8_cpu (
     logic take_irq;
     assign take_irq = irq_enabled && event_pending; // never enabled in a handler
     assign sleeping = state == SLEEP;
+    assign quiet = !rst && (state == STOP || sleeping && !event_pending);
 
     // 0/1/2 = operand bytes; 3 = illegal opcode.
     function automatic logic [1:0] operand_bytes(input logic [7:0] op);
@@ -151,6 +153,7 @@ module nexo8_cpu (
     // The address of the next transfer is chosen on the edge that accepts the
     // current one and held in a register, so no arithmetic precedes the bus.
     logic fetching, memory_op;
+    logic redirect;            // it is not the one after the PC
     logic [15:0] pc_step, target, short_target, next_addr;
     assign fetching = state == FETCH || state == IMM8 ||
                       state == IMM16_LO || state == IMM16_HI;
@@ -164,15 +167,20 @@ module nexo8_cpu (
     assign short_target = {memory_op ? 8'h20 : pc[15:8], bus_rdata};
     always_comb begin
         next_addr = pc_step;
+        redirect = 1'b1;
         case (state)
             FETCH: // 36 RET, 37 PUSH, 38 POP; illegal opcodes stop the core
                 if (bus_rdata[5:4] == 2'b11 && (bus_rdata[3] || &bus_rdata[2:1]))
                     next_addr = bus_rdata[0] ? {3'b001, stack_step[12:0]} : sp;
+                else redirect = 1'b0;
             IMM8:
                 if (short_form && (memory_op || taken)) next_addr = short_target;
+                else redirect = 1'b0;
+            IMM16_LO: redirect = 1'b0;
             IMM16_HI:
                 if (memory_op || taken) next_addr = target;
                 else if (opcode == 8'h35) next_addr = {3'b001, stack_step[12:0]};
+                else redirect = 1'b0;
             CALL_HI, RET_LO: next_addr = {3'b001, stack_step[12:0]};
             CALL_LO, RET_HI: next_addr = target;
             default: begin end
@@ -231,8 +239,12 @@ module nexo8_cpu (
         end else begin
             retire_valid <= 1'b0;
             executing <= 1'b0;
-            if (write_a) a_reg <= alu_result;
-            if (write_x) x_reg <= alu_result;
+            // Written so that every register has a condition to change: in a chip, those
+            // that do not change get no clock.
+            if (write_a || state == IRQ_RETURN)
+                a_reg <= state == IRQ_RETURN ? saved_a : alu_result;
+            if (write_x || state == IRQ_RETURN)
+                x_reg <= state == IRQ_RETURN ? saved_x : alu_result;
             if (executing) z_reg <= alu_z;
             if (write_c) c_reg <= alu_c;
             // A failed transaction has no transfer side effect. Prior accepted
@@ -240,10 +252,13 @@ module nexo8_cpu (
             if (accepted && bus_error) begin
                 raise_fault(F_BUS);
             end else if (accepted) begin
-                bus_addr <= next_addr;
-                pc <= pc_step;
+                // Most transfers follow the previous one within its page.
+                bus_addr[7:0] <= next_addr[7:0];
+                if (redirect || &pc[7:0]) bus_addr[15:8] <= next_addr[15:8];
+                if (fetching) pc[7:0] <= pc_step[7:0];
+                if (fetching && &pc[7:0]) pc[15:8] <= pc_step[15:8];
                 if (state == IMM16_HI) operand[15:8] <= bus_rdata;
-                else if (!bus_write) operand[7:0] <= bus_rdata;
+                else if (state != FETCH && !bus_write) operand[7:0] <= bus_rdata;
                 case (state)
                     FETCH: begin
                         opcode <= bus_rdata;
@@ -361,7 +376,6 @@ module nexo8_cpu (
                 end
                 IRQ_RETURN: begin
                     pc <= saved_pc; bus_addr <= saved_pc;
-                    a_reg <= saved_a; x_reg <= saved_x;
                     z_reg <= saved_z; c_reg <= saved_c;
                     irq_enabled <= 1'b1; irq_active <= 1'b0;
                     // One more instruction retires before another interrupt.
@@ -377,15 +391,22 @@ module nexo8_cpu (
     // forever (tests/formal.sh). They justify the 14-bit stack counter and the
     // registered address, and show that a stalled request never changes.
     logic started = 1'b0, was_stalled = 1'b0, held_write;
+    logic was_quiet = 1'b0;
     logic [15:0] held_addr;
+    logic [173:0] held_registers;
+    wire [173:0] registers = {state, opcode, operand, executing, a_reg, x_reg, z_reg, c_reg,
+        saved_pc, saved_a, saved_x, saved_z, saved_c, stack_free, pc, bus_addr, irq_enabled,
+        irq_active, halted, faulted, fault_code, retire_pc, retire_opcode, instruction_pc};
     logic [7:0] held_wdata;
     always_ff @(posedge clk) begin
         started <= started || rst;
         was_stalled <= !rst && bus_valid && !bus_ready;
+        was_quiet <= quiet; held_registers <= registers;
         held_addr <= bus_addr; held_write <= bus_write; held_wdata <= bus_wdata;
     end
     always_comb if (started && !rst) begin
         assert (state <= STOP);
+        if (was_quiet) assert (registers == held_registers);
         if (executing) assert (state == FETCH || state == IRQ_ENTRY);
         assert (!(irq_enabled && irq_active));
         if (state == IRQ_ENTRY) assert (!irq_active);
