@@ -1,10 +1,10 @@
 `timescale 1ns/1ps
 
-// Nexo8 ISA v0.3, in-order core whose execute step overlaps the next opcode fetch.
+// Nexo8 ISA v0.4, in-order core whose execute step overlaps the next opcode fetch.
 // The bus is never idle: without wait states an instruction takes exactly as many
 // cycles as it makes transfers, except that interrupt entry and return each take one
 // cycle without a transfer, and WFE waits off the bus. That needs no speculation, so there is nothing to
-// flush, and no forwarding: during an opcode fetch nothing reads A, X, Z or C.
+// flush, and no forwarding: during an opcode fetch only TXS reads A, X, Z or C.
 // One outstanding memory transaction. Acceptance = valid && ready at a rising edge.
 // The address, write qualifier and write data remain stable under backpressure.
 module nexo8_cpu (
@@ -60,7 +60,7 @@ module nexo8_cpu (
     // 0/1/2 = operand bytes; 3 = illegal opcode.
     function automatic logic [1:0] operand_bytes(input logic [7:0] op);
         case (op)
-            8'h00, 8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h14, 8'h17, 8'h18,
+            8'h00, 8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h06, 8'h14, 8'h17, 8'h18, 8'h19,
             8'h36, 8'h37, 8'h38: operand_bytes = 2'd0;
             8'h10, 8'h13, 8'h20, 8'h21, 8'h22,
             8'h23, 8'h24, 8'h25, 8'h26,
@@ -81,8 +81,8 @@ module nexo8_cpu (
     assign short_form = opcode[6];
     assign op = opcode[5:0];
 
-    // The stack holds 0..8192 free bytes. SP starts at 4000 and only checked
-    // instructions move it, so 14 bits describe every reachable value and the
+    // The stack holds 0..8192 free bytes. SP starts at 4000, only checked
+    // instructions move it, and TXS sets it to 3Fxx, so 14 bits describe every reachable value and the
     // limit checks need no 16-bit comparison.
     logic [13:0] stack_free, stack_step;
     logic popping;
@@ -112,6 +112,7 @@ module nexo8_cpu (
             end
             6'h17: begin alu_a = a_reg; alu_b = 8'h00; end
             6'h18: begin alu_a = x_reg; alu_b = 8'h00; end
+            6'h19: begin alu_a = sp[7:0]; alu_b = 8'h00; end
             6'b10_?000: alu_a = a_reg;
             6'b10_?110: begin alu_a = a_reg; alu_op = ALU_ADC; end
             6'b10_?001, 6'b10_?101: begin alu_a = a_reg; alu_op = ALU_SUB; end
@@ -125,7 +126,8 @@ module nexo8_cpu (
                   .result(alu_result), .z(alu_z), .c(alu_c));
 
     logic write_a, write_x, write_c;
-    assign write_x = executing && (op == 6'h13 || op == 6'h14 || op == 6'h17);
+    assign write_x = executing && (op == 6'h13 || op == 6'h14 || op == 6'h17 ||
+                                   op == 6'h19);
     assign write_a = executing && !write_x &&
                      !(op[5] && op[2:0] == 3'd5); // CMP and CMPM discard
     assign write_c = executing && op[5:4] == 2'b10;
@@ -265,7 +267,7 @@ module nexo8_cpu (
                                 8'h05: // IRET, only valid in a handler
                                     if (!irq_active) raise_fault(F_OPCODE);
                                     else state <= IRQ_RETURN;
-                                default: begin // NOP, HLT, WFE, EI, DI, INX, TAX, TXA
+                                default: begin // NOP, HLT, WFE, EI, DI, TXS, INX, TAX, TXA, TSX
                                     finish_instruction();
                                     case (bus_rdata)
                                         8'h01: begin
@@ -281,9 +283,11 @@ module nexo8_cpu (
                                             irq_enabled <= 1'b0;
                                             state <= FETCH;
                                         end
+                                        // The one use of a result still being computed.
+                                        8'h06: stack_free <= {6'b011111, x};
                                         default: begin end
                                     endcase
-                                    executing <= bus_rdata[4]; // INX, TAX, TXA
+                                    executing <= bus_rdata[4]; // INX, TAX, TXA, TSX
                                 end
                             endcase
                         endcase

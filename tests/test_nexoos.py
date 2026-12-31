@@ -24,16 +24,16 @@ class MonitorTests(unittest.TestCase):
 
     def test_budget_and_abi(self):
         self.assertLess(len(ROM), 5120)
-        self.assertEqual(ROM[0:24:3], bytes([0x30])*8)
+        self.assertEqual(ROM[0:27:3], bytes([0x30])*9)
         cpu = CPU(MonitorBus(ROM))
         peak = drive(cpu, prompt=True)
-        self.assertEqual(cpu.bus.output, b"NexoOS 0.6\r\nnexo> ")
+        self.assertEqual(cpu.bus.output, b"NexoOS 0.7\r\nnexo> ")
         self.assertLessEqual(peak, 256)
 
     def test_command_console(self):
         _,out = self.execute(b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 + b"\rhalt\r")
         self.assertIn(b"ERR no app\r\n",out)
-        self.assertEqual(out.count(b"help info mem time cls halt jobs [0-3]\r\n"),2)
+        self.assertEqual(out.count(b"help info mem time cls halt\r\n"),2)
         self.assertIn(b"Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB",out)
         self.assertIn(b"APP 7680B",out)
         self.assertRegex(out,rb"[0-9A-F]{4} ms \(hex, mod 65536\)")

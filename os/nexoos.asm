@@ -1,12 +1,13 @@
-; NexoOS 0.6, original bare-metal ROM monitor. Keep the ABI entries fixed.
+; NexoOS 0.7, original bare-metal ROM monitor. Keep the ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
   JMP ticklo     ; 0009: snapshot milliseconds, A low
   JMP tickhi     ; 000c: A high from snapshot
   JMP unexpected_irq ; 000f: ROM IRQ vector (monitor runs with IE=0)
-  JMP schedule    ; 0012: cooperative yield; preserves X, clobbers A/flags
+  JMP schedule    ; 0012: let the other tasks run; preserves X, clobbers A/flags
   JMP cls         ; 0015: restore the text screen and clear it; clobbers A/X/flags
+  JMP sleep       ; 0018: rest A milliseconds; preserves X, clobbers A/flags
 .compact           ; the vectors above are 3 bytes each, the rest may take short forms
 boot:
   CALL cls
@@ -17,14 +18,8 @@ prompt:
   DI
   LDI 0
   STA 0xfe0f       ; an application may have left video events on
-  LDA jobmask
-  JZ prompt_rx
-  LDI 3
-  JMP prompt_mask
-prompt_rx:
   LDI 1
-prompt_mask:
-  STA 0xff06     ; RX always wakes; timer only with enabled jobs
+  STA 0xff06       ; and finds only those of the console
   LDX prompt_text - text1
   CALL print1
   LDX 0
@@ -181,14 +176,18 @@ commands:
   .ascii "halt"
   .byte 0
   .word do_halt
-  .byte 4
-  .ascii "jobs"
+  .byte 2
+  .ascii "ps"
   .byte 0
-  .word jobs_show
+  .word list_tasks
+  .byte 255
+  .ascii "bg "
+  .byte 0
+  .word start_task
   .byte 6
-  .ascii "jobs "
+  .ascii "kill "
   .byte 0
-  .word jobs_set
+  .word kill_task
   .byte 255
   .ascii "run "
   .byte 0
@@ -275,13 +274,14 @@ load_length:
   LDA left1
   ORM 0x2021
   JZ bad_load
+  CALL app_room
   LDA left1
-  CMP 0x1e
-  JNC load_copier
+  CMPM temp
+  JNC load_fits
   JNZ bad_load
   LDA 0x2021
   JNZ bad_load
-load_copier:
+load_fits:
   LDA 0x2021
   STA app0
   LDA left1
@@ -491,10 +491,9 @@ vcolour:
   LDI 0x13          ; display and layer A, which is text
   STA 0xfe00
   RET
-getc_wait:
-  WFE              ; mask is RX, level sensitive: no check/sleep lost wakeup
 getc:
-  CALL schedule     ; bounded cooperative service, preserves X
+  CALL schedule     ; the others go first, preserves X
+getc_look:
   LDA 0xff01
   AND 14            ; RX available or either sticky error; ignore TX-ready
   JZ getc_wait
@@ -503,6 +502,17 @@ getc:
   LDA 0xff02
   CMP 0             ; carry set for any received byte
   RET
+getc_wait:
+  LDA tasks
+  JNZ getc_block
+  LDI 1
+  STA 0xff06
+  WFE               ; RX is level sensitive: no check/sleep lost wakeup
+  JMP getc_look
+getc_block:
+  LDI 3
+  CALL block
+  JMP getc_look
 getc_error:
   LDI 0
   CMP 1               ; carry clear
@@ -569,16 +579,17 @@ print2:
   JNZ print2_loop
   RET
 help_text:
-  .ascii "help info mem time cls halt jobs [0-3]\r\n"
+  .ascii "help info mem time cls halt\r\n"
   .ascii "ls | cat del FILE | save add FILE text\r\n"
   .ascii "load loadw run | run store FILE\r\n"
+  .ascii "ps | bg FILE | kill 1-3\r\n"
   .byte 0
 text0:
 info_text:
   .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\nVIDEO 32KiB; FILES 31KiB\r\n"
   .byte 0
 mem_text:
-  .ascii "SYS 64B VARS 192B APP 7680B STACK 256B\r\n"
+  .ascii "SYS 64B VARS 192B APP 7680B STACKS 256B\r\n"
   .byte 0
 ms_text:
   .ascii " ms (hex, mod 65536)\r\n"
@@ -606,10 +617,16 @@ storage_error:
   .ascii "ERR storage\r\n"
   .byte 0
 banner:
-  .ascii "NexoOS 0.6\r\n"
+  .ascii "NexoOS 0.7\r\n"
   .byte 0
 err_load:
   .ascii "ERR length\r\n"
+  .byte 0
+err_memory:
+  .ascii "ERR memory\r\n"
+  .byte 0
+err_task:
+  .ascii "ERR no task\r\n"
   .byte 0
 err_app:
   .ascii "ERR no app\r\n"
@@ -633,10 +650,9 @@ saved_text:
   .ascii "OK\r\n"
   .byte 0
 
-; M3.3: all state remains in the existing 64-byte system reserve.
-jobmask = 0x2024
-job0 = 0x2025
-job1 = 0x2026
+; Tasks: how many besides the console, and which one runs.
+tasks = 0x2024
+current = 0x2025
 ; Files. A slot is its page (0..3) plus 64 times its place in it.
 here = 0x2027          ; slot being used
 found = 0x2028         ; slot of the file named in the line, 255 if none
@@ -652,6 +668,9 @@ left0 = 0x2031         ; bytes to go; the high one is left1
 kind = 0x2032
 at0 = 0x2033           ; place in the file being read
 at1 = 0x2034
+; The scheduler never runs while a file is read, so these two share their bytes.
+round = 0x2033         ; tasks left to look at
+mask = 0x2034          ; events awaited
 ; Text screen: next cell, row on screen, scroll, character in putc.
 vcur = 0x2035
 vcur1 = 0x2036
@@ -664,69 +683,367 @@ line_at = 0x203b
 table_at = 0x203c
 wanted = 0x203d
 left1 = 0x203e         ; high byte of the length left to load or copy
-app0 = 0x203f          ; length of the application loaded
+app0 = 0x203f          ; length of the application loaded, which may write from 2040 on
+app1 = 0x2026
 ; From here to 20FF is also the application's: only valid between commands.
-app1 = 0x2040
 store = 0x2041         ; routine of 7 bytes
 node = 0x2048          ; directory entry, 51 bytes
+base = 0x207b          ; page of the task being loaded, its size in pages and number
+pages = 0x207c
+number = 0x207d
 used = 0x2080          ; one byte per block, not 0 if taken
+; Stack page: a table of 4 tasks, 32 bytes of stack for each of 1 to 3, and the last
+; 96 bytes for the console and its application, which is task 0.
+state = 0x3f00         ; 0 free, 1 ready, 2 until a time, 3 until a character
+wake0 = 0x3f04
+wake1 = 0x3f08
+stack = 0x3f0c         ; low byte of SP while it does not run
+place = 0x3f10         ; first page of its memory
+names = 0x3f14         ; 13 bytes each, from task 1, ending in 0
 fram_lo = 0xff08
 fram_hi = 0xff09
 fram_io = 0xff0a
 
-; Fixed two-job cooperative dispatcher. One invocation of each enabled
-; handler per acknowledged (possibly coalesced) timer event. No private stacks,
-; IRQ enable or preemption. Handlers return quickly and preserve X.
+; Tasks take turns: each runs until it calls yield, sleep or getc. Preserves X.
 schedule:
-  LDA jobmask
+  LDA tasks
   JZ schedule_done
-  LDA 0xff07
-  AND 2
-  JZ schedule_done
+  LDI 1
+; Leave the running task in state A and go on with the next one that can.
+block:
+  STA temp
+  TXA
+  PUSH
+  TSX
+  TXA
+  STA index
+  LDA current
+  TAX
+  LDA index
+  STAX stack
+  LDA temp
+  STAX state
+pick:                  ; on the stack of a task that has been left, or has ended
+  LDI 2                ; a tick from here on ends WFE, so none is missed
   STA 0xff07
-  LDA jobmask
-  AND 1
-  JZ schedule_second
-  CALL task0
-schedule_second:
-  LDA jobmask
-  AND 2
-  JZ schedule_done
-  CALL task1
+  LDI 0
+  STA mask
+  LDI 4
+  STA round
+pick_next:
+  LDA current
+  ADD 1
+  AND 3
+  STA current
+  TAX
+  LDAX state
+  JZ pick_skip
+  CMP 2
+  JNC resume
+  JZ pick_timed
+  LDA 0xff01
+  AND 14
+  JNZ resume
+  LDI 1
+  JMP pick_wait
+pick_timed:            ; now - wake, whose sign tells
+  LDAX wake0
+  STA temp
+  LDAX wake1
+  XOR 255
+  STA index
+  LDA 0xff04
+  SUBM temp
+  LDA 0xff05
+  ADCM index
+  CMP 128
+  JNC resume
+  LDI 2
+pick_wait:
+  ORM mask
+  STA mask
+pick_skip:
+  LDA round
+  SUB 1
+  STA round
+  JNZ pick_next
+  LDA mask
+  STA 0xff06
+  WFE
+  JMP pick
+resume:
+  LDI 1
+  STAX state
+  LDAX stack
+  TAX
+  TXS
+  POP
+  TAX
 schedule_done:
   RET
-task0:
-  LDA job0
-  ADD 1
-  STA job0
-  RET
-task1:
-  LDA job1
-  ADD 1
-  STA job1
+sleep:
+  STA temp
+  TXA
+  STA index
+  LDA current
+  TAX
+  LDA 0xff04
+  ADDM temp
+  STAX wake0
+  LDA 0xff05
+  ADC 0
+  STAX wake1
+  LDA index
+  TAX
+  LDI 2
+  JMP block
+task_end:              ; where the RET of a task goes
+  LDA current
+  TAX
+  CALL task_free
+  JMP pick
+task_free:
+  LDI 0
+  STAX state
+  LDA tasks
+  SUB 1
+  STA tasks
   RET
 
-jobs_set:
+list_tasks:
+  LDX 1
+tasks_loop:
+  TXA
+  STA number
+  LDAX state
+  JZ tasks_next
+  LDA number
+  ADD 48
+  CALL putc
+  LDI 32
+  CALL putc
+  LDAX place
+  CALL hexbyte
+  LDI 0
+  CALL hexbyte
+  LDI 32
+  CALL putc
+  LDA number
+  TAX
+  LDAX name_offset
+  TAX
+tasks_name:
+  LDAX names
+  JZ tasks_line
+  CALL putc
+  INX
+  JMP tasks_name
+tasks_line:
+  CALL newline
+tasks_next:
+  LDA number
+  ADD 1
+  TAX
+  CMP 4
+  JNZ tasks_loop
+  LDX free_text - text1
+  CALL print1
+  CALL app_room
+  LDA temp
+  JMP list_free
+kill_task:
   LDA 0x2005
   SUB 48
+  JZ bad_command
   CMP 4
   JC bad_command
-  STA jobmask
-  LDI 2
-  STA 0xff07           ; discard stale timer notification on reconfiguration
-jobs_show:
-  LDA jobmask
-  CALL hexbyte
-  LDI 58
-  CALL putc
-  LDA job0
-  CALL hexbyte
-  LDI 58
-  CALL putc
-  LDA job1
-  CALL hexbyte
-  CALL newline
-  JMP prompt
+  TAX
+  LDAX state
+  JZ no_task
+  CALL task_free
+  JMP fs_ok
+no_task:
+  LDX err_task - text1
+  JMP fs_print
+no_memory:
+  LDX err_memory - text1
+  JMP fs_print
+
+; Pages from 2100 to the lowest task, in temp. Clobbers A and X.
+app_room:
+  LDI 0x1e
+  STA temp
+  LDX 1
+room_loop:
+  LDAX state
+  JZ room_next
+  LDAX place
+  SUB 0x21
+  CMPM temp
+  JC room_next
+  STA temp
+room_next:
+  INX
+  TXA
+  CMP 4
+  JNZ room_loop
+  RET
+
+; A task is a program made by tools/task.py: JMP, "N8", length without its last part,
+; which lists the bytes to change if it is not at 2100. It goes below the other tasks.
+start_task:
+  CALL fs_open
+  JNC fs_fail
+  LDA node + 2
+  CMP 80
+  JNZ fs_type
+  CALL fs_rewind
+  LDX 0
+start_header:
+  CALL fs_read
+  JNC fs_type
+  STAX used
+  INX
+  TXA
+  CMP 7
+  JNZ start_header
+  LDA used + 3
+  CMP 78
+  JNZ fs_type
+  LDA used + 4
+  CMP 56
+  JNZ fs_type
+  LDX 1
+start_number:
+  LDAX state
+  JZ start_room
+  INX
+  TXA
+  CMP 4
+  JNZ start_number
+  JMP fs_full
+start_room:
+  TXA
+  STA number
+  LDA used + 5
+  STA left0
+  ADD 255
+  LDA used + 6
+  STA left1
+  ADC 0
+  STA pages
+  CALL app_room
+  LDA temp
+  SUBM pages
+  JNC no_memory
+  ADD 0x21
+  STA base
+  LDA app0             ; an application that reaches there is lost
+  ADD 255
+  LDA app1
+  ADC 0x21
+  STA temp
+  LDA base
+  CMPM temp
+  JC start_load
+  LDI 0
+  STA 0x2023
+start_load:
+  CALL store_reset
+  LDA base
+  STA store + 2
+  STA store + 5
+  CALL fs_rewind
+  LDX 0
+start_loop:
+  CALL fs_read
+  JNC fs_broken
+  CALL store
+  INX
+  JNZ start_count
+  CALL store_page
+start_count:
+  LDA left0
+  JNZ start_low
+  LDA left1
+  SUB 1
+  STA left1
+start_low:
+  LDA left0
+  SUB 1
+  STA left0
+  ORM left1
+  JNZ start_loop
+start_moved:           ; the list: offsets of the high bytes of its own addresses
+  CALL fs_read
+  JNC start_check
+  STA store + 1
+  STA store + 4
+  CALL fs_read
+  JNC fs_broken
+  ADDM base
+  STA store + 2
+  STA store + 5
+  LDX 0
+  CALL store + 3
+  ADDM base
+  SUB 0x21
+  CALL store
+  JMP start_moved
+start_check:
+  CALL fs_check
+  JNZ fs_broken
+  LDA number           ; its stack: X for `resume`, its start, and task_end
+  TAX
+  LDAX stack_tops
+  TAX
+  LDI 0
+  STAX 0x3efc
+  LDA base
+  STAX 0x3efd
+  LDA task_end_at
+  STAX 0x3efe
+  LDA task_end_at + 1
+  STAX 0x3eff
+  TXA
+  SUB 5
+  STA temp
+  LDA number
+  TAX
+  LDA temp
+  STAX stack
+  LDA base
+  STAX place
+  LDI 1
+  STAX state
+  LDA tasks
+  ADD 1
+  STA tasks
+  LDAX name_offset
+  STA pages
+  LDX 0
+start_name:
+  TXA
+  STA index
+  LDAX 0x2000
+  STA temp
+  LDA index
+  ADDM pages
+  TAX
+  LDA temp
+  STAX names
+  LDA index
+  TAX
+  INX
+  LDA temp
+  JNZ start_name
+  JMP fs_ok
+task_end_at:
+  .word task_end
+stack_tops:            ; from task 1, and so is the next
+  .byte 0, 0x60, 0x80, 0xa0
+name_offset:
+  .byte 0, 0, 13, 26
 
 ; NexoFS 1. FRAM in 128 blocks of 256 bytes; the first four hold 16 slots of 64:
 ;   0 marker: N valid, C valid but the slot it replaces is still there, else free
@@ -790,6 +1107,14 @@ run_file:
   LDA node + 2
   CMP 80
   JNZ fs_type
+  CALL app_room
+  LDA node + 16
+  CMPM temp
+  JNC run_fits
+  JNZ no_memory
+  LDA node + 15
+  JNZ no_memory
+run_fits:
   LDI 0
   STA 0x2023
   CALL store_reset
@@ -860,6 +1185,7 @@ list_taken:
   CMP 128
   JNZ list_count
   LDA temp
+list_free:
   CALL hexbyte
   LDI 0
   CALL hexbyte

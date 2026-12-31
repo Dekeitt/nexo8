@@ -97,13 +97,16 @@ def drive(cpu, *, prompt=False, budget=1_000_000):
     """Run until HLT, or new prompt if requested. Return peak stack bytes."""
     begin = len(cpu.bus.output)
     low_sp = cpu.sp
+    idle = 0
     for _ in range(budget):
         if cpu.halted:
             return 0x4000 - low_sp
         cpu.step()
         low_sp = min(low_sp, cpu.sp)
-        # Deterministic functional timer; one tick per 100 retired instructions.
-        cpu.bus.update_ticks(cpu.retired // 100)
+        # Deterministic functional timer; one tick per 100 retired instructions, or at
+        # once while every task sleeps.
+        idle += cpu.sleeping and not cpu.bus.event_pending
+        cpu.bus.update_ticks(cpu.retired // 100 + idle)
         if prompt and len(cpu.bus.output) > begin and cpu.bus.output.endswith(PROMPT):
             return 0x4000 - low_sp
     raise Fault("monitor step budget exhausted (missing command or HLT?)")

@@ -70,7 +70,7 @@ Casi todo el tiempo es el bus SPI a 1 MHz, que transfiere un byte por operación
 
 ## Límites
 
-- Las aplicaciones no pueden abrir archivos: falta esa parte de la ABI.
+- Las aplicaciones y las tareas no pueden abrir archivos: falta esa parte de la ABI.
 - El monitor usa 2040–20FF entre órdenes. Una aplicación no debe esperar encontrar ahí lo que dejó.
 - `store` guarda la imagen como esté en RAM. Si el programa se modifica a sí mismo, hay que guardarlo antes de ejecutarlo.
 - El CRC detecta daños accidentales. No protege contra un disco preparado con mala intención.
