@@ -12,7 +12,7 @@ El dispatcher se llama en getc y en yield; comprueba el evento sticky del timer,
 
 ## Interfaz de almacenamiento
 
-Un controlador byte-a-byte inactivo entre solicitudes, sin memoria interna de almacenamiento, conecta un dispositivo SPI FRAM externo compatible con protocolo READ=03, WRITE=02 y WREN=06 (modo 0, dirección de 15 bits en dos bytes, MSB primero). Objetivo provisional: FM25V02A, 32 KiB, 3.3 V; comprobar referencia y revisión reales. No se sobrescribe la flash de configuración. Conexión Pmod 1A: [PCF de referencia](https://github.com/YosysHQ/icestorm/blob/main/examples/icebreaker/icebreaker.pcf). [Hoja de datos FM25V02A](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf).
+Un controlador byte-a-byte inactivo entre solicitudes, sin memoria interna de almacenamiento, conecta un dispositivo SPI FRAM externo compatible con protocolo READ=03, WRITE=02 y WREN=06 (modo 0, dirección de 15 bits en dos bytes, MSB primero). Objetivo provisional: FM25V02A, 32 KiB, 3.3 V; comprobar referencia y revisión reales. No se sobrescribe la flash de configuración. Conexión en el Pmod 2 desde M4 (antes Pmod 1A, que ahora ocupa el vídeo): [PCF de referencia](https://github.com/YosysHQ/icestorm/blob/main/examples/icebreaker/icebreaker.pcf). [Hoja de datos FM25V02A](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf).
 
 | Registro | Contrato |
 |---|---|

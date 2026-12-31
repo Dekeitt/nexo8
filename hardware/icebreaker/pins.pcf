@@ -5,8 +5,26 @@ set_io uart_tx 9
 set_io led_r_n 11
 set_io led_g_n 37
 set_io uart_rx 6
-# PMOD 1A upper row (iCEBreaker v1.0e): SPI FRAM external daughterboard.
-set_io fram_cs_n 4
-set_io fram_mosi 2
-set_io -pullup yes fram_miso 47
-set_io fram_sck 45
+# Pmod 2, upper row: optional SPI FRAM (P2_1 to P2_4). Moved from Pmod 1A, which the
+# video connector needs. These pins also reach the LEDs of the snap-off section.
+set_io fram_cs_n 27
+set_io fram_mosi 25
+set_io -pullup yes fram_miso 21
+set_io fram_sck 19
+# Pmod 1A and 1B: 12-bit DVI Pmod.
+set_io dvi_r[3] 4
+set_io dvi_r[1] 2
+set_io dvi_g[3] 47
+set_io dvi_g[1] 45
+set_io dvi_r[2] 3
+set_io dvi_r[0] 48
+set_io dvi_g[2] 46
+set_io dvi_g[0] 44
+set_io dvi_b[3] 43
+set_io dvi_clk 38
+set_io dvi_b[0] 34
+set_io dvi_hsync 31
+set_io dvi_b[2] 42
+set_io dvi_b[1] 36
+set_io dvi_de 32
+set_io dvi_vsync 28

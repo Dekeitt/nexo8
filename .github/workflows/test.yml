@@ -79,6 +79,13 @@ jobs:
         run: python3 tests/os_integration.py
       - name: Precise IRQ context, event loop and WFE
         run: python3 tests/events_integration.py
+  gpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Frames, block moves and CPU programs against the model
+        run: python3 tests/gpu_integration.py
   fpga_os:
     runs-on: ubuntu-latest
     steps:

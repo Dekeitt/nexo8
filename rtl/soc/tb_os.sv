@@ -23,6 +23,14 @@ module tb_os #(
         .clk(clk),.rst(rst),.uart_rx(rx),.uart_tx(tx),.uart_busy(busy),.init_done(init_done),
         .halted(halted),.faulted(faulted),.fault_code(fault_code),.retire_valid(retire_valid),
         .fram_cs_n(cs),.fram_sck(sck),.fram_mosi(mosi),.fram_miso(miso));
+    // Text map of the screen, from either memory model.
+    wire [15:0] map_word;
+    integer map_index=0;
+    generate
+        if(USE_SPRAM) assign map_word=dut.gpu.vram.g_spram.ram.mem[map_index];
+        else assign map_word=dut.gpu.vram.g_portable.mem[map_index];
+    endgenerate
+    logic [15:0] map [0:2047];
     always @(posedge clk) begin
         if(!rst) cycles=cycles+1;
         if(retire_valid) retired=retired+1;
@@ -121,6 +129,10 @@ module tb_os #(
         send_text("halt"); send_byte(13); wait(halted && !busy);
         #1;
         if(dut.cpu.sp!==16'h4000 || minsp<16'h3f00 || faulted) $fatal(1,"stack/fault invariant");
+        wait(!dut.gpu.block_busy);
+        for(i=0;i<2048;i=i+1) begin map_index=i; #1; map[i]=map_word; end
+        $display("SCROLL %0d",dut.gpu.a_sy);
+        for(i=0;i<2048;i=i+1) $display("V %h",map[i]);
         $display("DONE %0d %0d %0d %0d %0d %0d",boot_cycles,boot_retired,cycles,retired,16'h4000-minsp,rx_count);
         if(wake_latency<0) $fatal(1,"no wake latency observed");
         $display("IDLE %0d %0d %0d %0d %0d",idle_cycles,idle_sleep,idle_retired,idle_bus,wake_latency);

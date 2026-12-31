@@ -117,7 +117,7 @@ def timing(tmp, machines, table, pool, old):
         # The default ROM path is replaced in a copy: Yosys 0.33 has no string -chparam.
         source.write_text("\n".join((ROOT / f).read_text() for f in
                                     [*machines[machine][0], *machines[machine][1],
-                                     *(["rtl/soc/soc.sv", *extra] if machine=="now" else [old_wrappers["rtl/soc/soc.sv"], *(old_wrappers[f] for f in extra)])])
+                                     *(["rtl/gpu/vram.sv", "rtl/gpu/gpu.sv", "rtl/soc/soc.sv", *extra] if machine=="now" else [old_wrappers["rtl/soc/soc.sv"], *(old_wrappers[f] for f in extra)])])
                           .replace("build/boot.hex", str(tmp / "noise.hex")))
         run("yosys", "-q", "-p", f"read_verilog -sv {source}; {synth} -top {top} -json {out}")
         return out

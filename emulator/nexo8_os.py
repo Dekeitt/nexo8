@@ -5,13 +5,14 @@ import argparse
 import os
 import tempfile
 import sys
-from emulator.nexo8 import Bus, CPU, Fault, STATUS
+from emulator.gpu import GraphicsBus, save_png
+from emulator.nexo8 import CPU, Fault, STATUS
 
 PROMPT = b"nexo> "
 FRAM_SIZE = 32768
 
 
-class MonitorBus(Bus):
+class MonitorBus(GraphicsBus):
     def __init__(self, rom, incoming=b"", fram=None):
         super().__init__(rom)
         self.incoming = deque(incoming)
@@ -31,7 +32,7 @@ class MonitorBus(Bus):
 
     @property
     def event_pending(self):
-        return bool(self.event_status & self.event_mask)
+        return bool(self.event_status & self.event_mask) or self.gpu.event_pending
 
     def update_ticks(self, ticks):
         if ticks != self.ticks:
@@ -113,6 +114,7 @@ def main():
     parser.add_argument("rom", type=Path)
     parser.add_argument("--script", type=Path, help="binary input script ending in halt")
     parser.add_argument("--disk", type=Path, help="persistent 32 KiB FRAM image (created if missing)")
+    parser.add_argument("--png", type=Path, help="save the final screen")
     args = parser.parse_args()
     fram = bytearray(args.disk.read_bytes()) if args.disk and args.disk.exists() else None
     cpu = CPU(MonitorBus(args.rom.read_bytes(), fram=fram))
@@ -141,6 +143,8 @@ def main():
     except Fault as e:
         parser.exit(1, f"CPU fault: {e}\n")
     finally:
+        if args.png:
+            save_png(args.png, cpu.bus.gpu.render())
         if args.disk:
             # Atomically publish the host snapshot at normal session exit.
             # Hardware byte-level power-loss behavior is tested separately.

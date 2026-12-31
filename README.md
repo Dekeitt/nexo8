@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**ISA v0.2 experimental / M3.3** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.3](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). [M3.3](docs/m33-storage.md) añade despacho cooperativo, controlador SPI FRAM y almacén persistente de dos archivos. Scheduler general, GPU/DMA y pruebas físicas pendientes.
+**ISA v0.2 experimental / M4** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.4](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). [M3.3](docs/m33-storage.md) añade despacho cooperativo, controlador SPI FRAM y almacén persistente de dos archivos. [M4](docs/gpu-m4.md) añade Nexo2D: texto, teselas, sprites, DMA y salida DVI. Scheduler general y pruebas físicas pendientes.
 
 ## Prueba rápida
 
@@ -61,8 +61,8 @@ flowchart TD
     BUS --> ROM[ROM de arranque]
     BUS --> RAM[SRAM compartida]
     BUS --> IO[UART, temporizador, SPI FRAM]
-    BUS -. futuro .-> DMA[DMA y motor gráfico 2D]
-    DMA -. futuro .-> VIDEO[Salida de vídeo]
+    BUS --> DMA[Nexo2D: DMA y motor gráfico 2D]
+    DMA --> VIDEO[Salida DVI]
     ROM --> OS[Firmware / NexoOS]
 ```
 

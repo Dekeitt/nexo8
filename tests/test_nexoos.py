@@ -1,9 +1,11 @@
 from pathlib import Path
 from collections import deque
+import random
 import unittest
 from emulator.nexo8 import CPU
 from emulator.nexo8_os import MonitorBus, drive, PROMPT
 from tools.assemble import assemble
+from tools.font import source as font_source
 from tools.upload_app import upload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,11 +23,11 @@ class MonitorTests(unittest.TestCase):
         return cpu, bytes(cpu.bus.output)
 
     def test_budget_and_abi(self):
-        self.assertLess(len(ROM), 3072)
-        self.assertEqual(ROM[0:21:3], bytes([0x30])*7)
+        self.assertLess(len(ROM), 4096)
+        self.assertEqual(ROM[0:24:3], bytes([0x30])*8)
         cpu = CPU(MonitorBus(ROM))
         peak = drive(cpu, prompt=True)
-        self.assertEqual(cpu.bus.output, b"NexoOS 0.3\r\nnexo> ")
+        self.assertEqual(cpu.bus.output, b"NexoOS 0.4\r\nnexo> ")
         self.assertLessEqual(peak, 256)
 
     def test_command_console(self):
@@ -58,6 +60,53 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(assemble("JMP label\nlabel: RET",origin=0x2100,max_size=255),b"\x30\x03\x21\x36")
         with self.assertRaises(ValueError):
             assemble(".byte 1,2",origin=0x2100,max_size=1)
+
+
+def screen(cpu):
+    """The 30 rows of the text screen, as displayed."""
+    vram, scroll = cpu.bus.gpu.vram, cpu.bus.gpu.reg[8] // 8
+    return [bytes(vram[(row + scroll) % 32 * 128:][:80:2]).decode("ascii").rstrip()
+            for row in range(30)]
+
+
+class ScreenTests(unittest.TestCase):
+    def run_app(self, source, after=b""):
+        app = assemble(source, origin=0x2100, max_size=255)
+        cpu = CPU(MonitorBus(ROM, b"load\r" + bytes([len(app)]) + app + b"run\r" + after + b"halt\r"))
+        drive(cpu)
+        return cpu
+
+    def test_font_is_the_generated_one(self):
+        self.assertTrue((ROOT/"os/nexoos.asm").read_text().endswith(
+            "font2:\n" + "".join(font_source().splitlines(True)[32:])))
+
+    def test_long_line_wraps_and_backspace_stops_at_the_margin(self):
+        cpu = self.run_app(" CALL 0x0015\n LDX 0\nk: TXA\n ADD 48\n CALL 0x0003\n INX\n TXA\n"
+                           " CMP 45\n JNZ k\n LDX 0\nb: LDI 8\n CALL 0x0003\n INX\n TXA\n"
+                           " CMP 9\n JNZ b\n LDI 33\n CALL 0x0003\n RET\n")
+        digits = "".join(chr(48 + n) for n in range(45))
+        self.assertEqual(screen(cpu)[:3], [digits[:40], "!nexo> halt", "HALT"])
+
+    def test_scroll_keeps_the_last_rows(self):
+        cpu = CPU(MonitorBus(ROM, b"mem\r" * 50 + b"cat 0\rhalt\r"))
+        drive(cpu)
+        text = bytes(cpu.bus.output).decode().replace("\r", "").split("\n")
+        self.assertEqual(screen(cpu), text[-30:])
+        self.assertNotEqual(cpu.bus.gpu.reg[8], 0)
+
+    def test_cls_recovers_from_any_video_state(self):
+        rng = random.Random(4)
+        wreck = "".join(f" LDI {rng.randrange(256)}\n STA {0xfe00 + r}\n"
+                        for r in (*range(0, 13), 15, 16, 17, 18, 22, 23, 24, 26, 27, 28, 29))
+        # Damages the font and the map too, with a fill.
+        wreck += " LDI 0\n STA 0xfe19\n LDI 1\n STA 0xfe1e\n RET\n"
+        cpu = self.run_app(wreck, b"cls\rinfo\r")
+        clean = CPU(MonitorBus(ROM, b"cls\rinfo\rhalt\r"))
+        drive(clean)
+        self.assertEqual(screen(cpu), screen(clean))
+        self.assertEqual(screen(cpu)[0], "nexo> info")
+        self.assertEqual(cpu.bus.gpu.render(), clean.bus.gpu.render())
+        self.assertFalse(cpu.bus.gpu.event_pending)
 
 
 class FakeSerial:

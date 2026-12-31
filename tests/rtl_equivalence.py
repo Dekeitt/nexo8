@@ -266,8 +266,9 @@ def build(directory, core=("rtl/alu.sv", "rtl/cpu.sv")):
 
 def build_soc(executable, rom_file, spram=0, core=("rtl/alu.sv", "rtl/cpu.sv"), soc=SOC):
     """Compile the SoC bench. The ROM image is a parameter, hence fixed here."""
+    port = ["-DGPU_PORT"] if any("gpu_ready" in (ROOT / f).read_text() for f in soc) else []
     iverilog("tb_system", executable, f'-Ptb_system.ROM_FILE="{rom_file}"',
-             f"-Ptb_system.USE_SPRAM={spram}", *core, *soc,
+             f"-Ptb_system.USE_SPRAM={spram}", *port, *core, *soc,
              "rtl/soc/tb_spram_model.sv", "rtl/tb_system.sv")
     return executable
 

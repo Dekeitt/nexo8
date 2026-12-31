@@ -14,10 +14,11 @@
 | uart_rx | 6 | RX FPGA desde FTDI TX (M3) |
 | led_r_n | 11 | LED rojo activo bajo: fallo CPU |
 | led_g_n | 37 | LED verde activo bajo: HLT y UART vacía |
-| fram_cs_n | 4 / P1A1 | selección SPI externa |
-| fram_mosi | 2 / P1A2 | salida de datos a FRAM |
-| fram_miso | 47 / P1A3 | entrada de datos desde FRAM |
-| fram_sck | 45 / P1A4 | reloj SPI modo 0, 1 MHz |
+| fram_cs_n | 27 / P2_1 | selección SPI externa |
+| fram_mosi | 25 / P2_2 | salida de datos a FRAM |
+| fram_miso | 21 / P2_3 | entrada de datos desde FRAM |
+| fram_sck | 19 / P2_4 | reloj SPI modo 0, 1 MHz |
+| dvi_* | Pmod 1A y 1B | [módulo DVI de 12 bits](../../docs/gpu-m4.md#placa-y-salida-de-vídeo), pines en `pins.pcf` |
 
 Se presupone revisión compatible y jumpers serie estándar; comprobar la placa concreta antes de programar. No se toca configuración de jumpers ni se compran componentes. La UART es lógica de placa, no niveles RS-232; el USB integrado hace de puente. El botón no tiene debouncing explícito: un rebote reinicia otra vez el arranque y scrub.
 
@@ -37,6 +38,8 @@ make test-soc
 make fpga
 # Alternativa con monitor interactivo:
 make fpga-os
+# Demo de la GPU:
+make fpga-gpu
 ```
 
 Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `build/synthesis.log` y `build/place-route.log`. No se permite ignorar fallos de timing. [Artefacto y resultados verificados en CI](../../docs/m2-validation.md). `make fpga FIRMWARE=firmware/soc_selftest.asm` recompila con el diagnóstico de SRAM y UART (122 B, salida OK seguida de LF en el SoC real; no en emulador M0, que no modela busy).
@@ -51,10 +54,10 @@ Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `buil
 
 La generación del bitstream y un timing aprobado en herramientas no demuestran que se haya programado o medido una placa física.
 
-Con `make fpga-os`, tras reset se espera `NexoOS 0.3` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
+Con `make fpga-os`, tras reset se espera `NexoOS 0.4` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
 
-M3.2 instancia un SB_GB para el reloj de placa y usa `--no-promote-globals` en nextpnr para reservar los demás buffers globales. La opción más selectiva `--no-promote-ce` no está disponible en la versión 0.9-3 del CI, por eso no se usa. Para comparar la promoción automática: `make fpga-os NEXTPNR_GLOBALS=`. [Referencia de opciones de nextpnr](https://github.com/YosysHQ/nextpnr/blob/main/ice40/main.cc).
+El PLL genera los relojes de vídeo (25,125 MHz) y del SoC (12,5625 MHz) a partir de los 12 MHz de la placa. Se usa `--no-promote-globals` en nextpnr para reservar los demás buffers globales. La opción más selectiva `--no-promote-ce` no está disponible en la versión 0.9-3 del CI, por eso no se usa. Para comparar la promoción automática: `make fpga-os NEXTPNR_GLOBALS=`. [Referencia de opciones de nextpnr](https://github.com/YosysHQ/nextpnr/blob/main/ice40/main.cc).
 
 [Resultado de la compilación M3.2](../../docs/m32-validation.md): 1/8 buffers globales y Fmax 19,31 MHz estimada, PASS a 12 MHz.
 
-FRAM externa opcional: conexión de 3,3 V compatible verificada antes de alimentar, tierra común, CS desactivado durante reset, pull-up externo en CS (y MISO si se necesita; PCF habilita el interno de MISO), WP/HOLD desactivados según hoja de datos del componente; no conectar módulos de 5 V directamente. No se usa la flash de configuración. [Contrato y plan de validación M3.3](../../docs/m33-storage.md). La asignación Pmod 1A puede entrar en conflicto con una futura salida de vídeo DVI; decidir con M4.
+FRAM externa opcional: conexión de 3,3 V compatible verificada antes de alimentar, tierra común, CS desactivado durante reset, pull-up externo en CS (y MISO si se necesita; PCF habilita el interno de MISO), WP/HOLD desactivados según hoja de datos del componente; no conectar módulos de 5 V directamente. No se usa la flash de configuración. [Contrato y plan de validación M3.3](../../docs/m33-storage.md). Va en el Pmod 2 porque el vídeo ocupa el 1A y el 1B.

@@ -27,6 +27,9 @@ module tb_system #(
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM), .CLK_HZ(1), .BAUD(1))
         fabric(.clk(clk), .rst(rst), .uart_rx(1'b1), .valid(valid), .wr(wr), .addr(addr),
         .wdata(wdata), .ready(ready), .error(err), .rdata(rdata), .init_done(done),
+`ifdef GPU_PORT // No Nexo2D here: its addresses fail. Older versions lack the port.
+        .gpu_ready(1'b1), .gpu_error(1'b1), .gpu_rdata(8'h00), .dma_req(1'b0),
+`endif
         .uart_tx(tx), .uart_busy(busy), .event_pending(events));
 
     initial begin

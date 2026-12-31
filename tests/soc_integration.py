@@ -11,7 +11,7 @@ from tools.assemble import assemble
 from tools.rom_image import rom_text
 
 SOURCES = ["rtl/alu.sv", "rtl/cpu.sv", "rtl/soc/uart_tx.sv", "rtl/soc/uart_rx.sv", "rtl/soc/timer.sv", "rtl/soc/memory.sv",
-           "rtl/soc/bus.sv", "rtl/soc/soc.sv", "rtl/soc/tb_spram_model.sv", "rtl/soc/tb_fram_model.sv"]
+           "rtl/soc/bus.sv", "rtl/gpu/vram.sv", "rtl/gpu/gpu.sv", "rtl/soc/soc.sv", "rtl/soc/tb_spram_model.sv", "rtl/soc/tb_fram_model.sv"]
 BOOT = assemble((ROOT/"firmware/hello.asm").read_text())
 SELFTEST = assemble((ROOT/"firmware/soc_selftest.asm").read_text())
 
@@ -41,7 +41,7 @@ def main():
         ("selftest", SELFTEST, b"OK\n", 0),
         ("ram-execution", assemble("LDI 1\nSTA 0x2000\nJMP 0x2000"), b"", 0),
         ("rom-write", assemble("STA 0"), b"", 1),
-        ("unmapped", assemble("LDA 0x4000"), b"", 1),
+        ("unmapped", assemble("LDA 0xc000"), b"", 1),
         ("uart-read-tx", assemble("LDA 0xff00"), b"", 1),
         ("uart-write-status", assemble("STA 0xff01"), b"", 1),
         ("illegal", b"\xff", b"", 2),

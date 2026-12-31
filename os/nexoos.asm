@@ -1,4 +1,4 @@
-; NexoOS 0.3, original bare-metal ROM monitor. Keep the four ABI entries fixed.
+; NexoOS 0.4, original bare-metal ROM monitor. Keep the ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
@@ -6,10 +6,14 @@
   JMP tickhi     ; 000c: A high from snapshot
   JMP unexpected_irq ; 000f: ROM IRQ vector (monitor runs with IE=0)
   JMP schedule    ; 0012: cooperative yield; preserves X, clobbers A/flags
+  JMP cls         ; 0015: restore the text screen and clear it; clobbers A/X/flags
 boot:
+  CALL cls
   CALL banner
 prompt:
   DI
+  LDI 0
+  STA 0xfe0f       ; an application may have left video events on
   LDA jobmask
   JZ prompt_rx
   LDI 3
@@ -269,8 +273,143 @@ do_halt:
   CALL halt_text
   HLT
 
+; Serial port and screen. Preserves A and X.
 putc:
   STA 0xff00
+  STA vchar
+  CMP 32
+  JNC vcontrol
+  CMP 127
+  JC vdone          ; no glyph
+  STA 0xfe1c        ; the block mover writes the cell: it takes a 16-bit address,
+  LDI 0x1f          ; and this CPU has no pointers
+  STA 0xfe1d
+  LDA vcur
+  STA 0xfe16
+  LDA vcur1
+  STA 0xfe17
+  LDI 1
+  STA 0xfe18
+  STA 0xfe19
+  STA 0xfe1e
+  LDA vcur
+  ADD 2
+  STA vcur
+  AND 127
+  CMP 80            ; 40 columns of two bytes
+  JNZ vdone
+  LDA vcur
+  AND 128
+  STA vcur
+  JMP vlinefeed
+vcontrol:
+  CMP 13
+  JZ vreturn
+  CMP 10
+  JZ vlinefeed
+  CMP 8
+  JNZ vdone
+  LDA vcur
+  AND 127
+  JZ vdone
+  LDA vcur
+  SUB 2
+  STA vcur
+vdone:
+  LDA vchar
+  RET
+vreturn:
+  LDA vcur
+  AND 128
+  STA vcur
+  JMP vdone
+vlinefeed:          ; the map is a ring of 32 rows, 128 bytes each
+  LDA vcur
+  ADD 128
+  STA vcur
+  LDA vcur1
+  ADC 0
+  AND 0x4f
+  STA vcur1
+  LDA vrow
+  CMP 29
+  JC vscroll
+  ADD 1
+  STA vrow
+  JMP vdone
+vscroll:            ; move the window, then blank the row that appears
+  LDA vscrolly
+  ADD 8
+  STA vscrolly
+  STA 0xfe08
+  LDA vcur
+  AND 128
+  STA 0xfe16
+  LDA vcur1
+  STA 0xfe17
+  LDI 32
+  STA 0xfe1c
+  LDI 0x1f
+  STA 0xfe1d
+  LDI 40
+  STA 0xfe18
+  LDI 1
+  STA 0xfe19
+  STA 0xfe1e
+  JMP vdone
+
+; Text screen from any state of Nexo2D: font, 16 colours, layer A alone.
+cls:
+  LDX 0
+  TXA
+  STA 0xfe00        ; display off
+  STA 0xfe01
+  STA 0xfe02        ; map at 4000
+  STA 0xfe06
+  STA 0xfe07
+  STA 0xfe08
+  STA 0xfe0f
+  STA 0xfe10
+  STA 0xfe1b
+  STA vcur
+  STA vrow
+  STA vscrolly
+vfont:
+  LDAX font
+  STAX 0x5100
+  LDAX font1
+  STAX 0x5200
+  LDAX font2
+  STAX 0x5300
+  INX
+  JNZ vfont
+vcolour:
+  LDAX colours
+  STA 0xfe11
+  INX
+  LDAX colours
+  STA 0xfe12
+  INX
+  TXA
+  CMP 32
+  JNZ vcolour
+  LDI 2             ; patterns at 5000: character 32 is at 5100
+  STA 0xfe03
+  LDI 0
+  STA 0xfe16
+  LDI 0x40
+  STA vcur1
+  STA 0xfe17
+  STA 0xfe18        ; 64 cells by 32 rows
+  LDI 32
+  STA 0xfe19
+  STA 0xfe1c
+  LDI 0x1f
+  STA 0xfe1d
+  LDI 1
+  STA 0xfe1e
+  LDI 0x13          ; display and layer A, which is text
+  STA 0xfe00
   RET
 getc_wait:
   WFE              ; mask is RX, level sensitive: no check/sleep lost wakeup
@@ -290,6 +429,7 @@ getc_error:
   RET
 unexpected_irq:
   LDI 0
+  STA 0xfe0f
   STA 0xff06       ; disable sources defensively; applications must not EI
   IRET
 ticklo:
@@ -331,13 +471,13 @@ banner:
 banner_loop:
   LDAX banner_data
   JZ banner_done
-  STA 0xff00
+  CALL putc
   INX
   JMP banner_loop
 banner_done:
   RET
 banner_data:
-  .ascii "NexoOS 0.3\r\n"
+  .ascii "NexoOS 0.4\r\n"
   .byte 0
 
 prompt_text:
@@ -345,7 +485,7 @@ prompt_text:
 prompt_text_loop:
   LDAX prompt_text_data
   JZ prompt_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP prompt_text_loop
 prompt_text_done:
@@ -359,13 +499,13 @@ help_text:
 help_text_loop:
   LDAX help_text_data
   JZ help_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP help_text_loop
 help_text_done:
   RET
 help_text_data:
-  .ascii "help info mem time load run halt\r\njobs [0-3] | save 0/1 text | cat 0/1 | del 0/1 | ls\r\n"
+  .ascii "help info mem time load run halt\r\njobs [0-3] | save 0/1 text | cat 0/1\r\ndel 0/1 | ls | cls\r\n"
   .byte 0
 
 info_text:
@@ -373,13 +513,13 @@ info_text:
 info_text_loop:
   LDAX info_text_data
   JZ info_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP info_text_loop
 info_text_done:
   RET
 info_text_data:
-  .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\n"
+  .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\nVIDEO 32KiB\r\n"
   .byte 0
 
 mem_text:
@@ -387,7 +527,7 @@ mem_text:
 mem_text_loop:
   LDAX mem_text_data
   JZ mem_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP mem_text_loop
 mem_text_done:
@@ -401,7 +541,7 @@ ms_text:
 ms_text_loop:
   LDAX ms_text_data
   JZ ms_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP ms_text_loop
 ms_text_done:
@@ -415,7 +555,7 @@ ready_text:
 ready_text_loop:
   LDAX ready_text_data
   JZ ready_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP ready_text_loop
 ready_text_done:
@@ -429,7 +569,7 @@ loaded_text:
 loaded_text_loop:
   LDAX loaded_text_data
   JZ loaded_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP loaded_text_loop
 loaded_text_done:
@@ -443,7 +583,7 @@ halt_text:
 halt_text_loop:
   LDAX halt_text_data
   JZ halt_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP halt_text_loop
 halt_text_done:
@@ -457,7 +597,7 @@ err_long:
 err_long_loop:
   LDAX err_long_data
   JZ err_long_done
-  STA 0xff00
+  CALL putc
   INX
   JMP err_long_loop
 err_long_done:
@@ -471,7 +611,7 @@ err_rx:
 err_rx_loop:
   LDAX err_rx_data
   JZ err_rx_done
-  STA 0xff00
+  CALL putc
   INX
   JMP err_rx_loop
 err_rx_done:
@@ -485,7 +625,7 @@ err_cmd:
 err_cmd_loop:
   LDAX err_cmd_data
   JZ err_cmd_done
-  STA 0xff00
+  CALL putc
   INX
   JMP err_cmd_loop
 err_cmd_done:
@@ -499,7 +639,7 @@ err_load:
 err_load_loop:
   LDAX err_load_data
   JZ err_load_done
-  STA 0xff00
+  CALL putc
   INX
   JMP err_load_loop
 err_load_done:
@@ -513,7 +653,7 @@ err_app:
 err_app_loop:
   LDAX err_app_data
   JZ err_app_done
-  STA 0xff00
+  CALL putc
   INX
   JMP err_app_loop
 err_app_done:
@@ -539,6 +679,12 @@ target = 0x2031
 newgen = 0x2032
 newlen = 0x2033
 newcrc = 0x2034
+; Text screen: next cell, row on screen, scroll, character in putc.
+vcur = 0x2035
+vcur1 = 0x2036
+vrow = 0x2037
+vscrolly = 0x2038
+vchar = 0x2039
 fram_lo = 0xff08
 fram_hi = 0xff09
 fram_io = 0xff0a
@@ -679,6 +825,21 @@ ext_5:
   JNZ ext_6
   JMP fs_ls
 ext_6:
+  TXA
+  CMP 3
+  JNZ ext_7
+  LDA 0x2000
+  CMP 99
+  JNZ ext_7
+  LDA 0x2001
+  CMP 108
+  JNZ ext_7
+  LDA 0x2002
+  CMP 115
+  JNZ ext_7
+  CALL cls
+  JMP prompt
+ext_7:
   CALL err_cmd
   JMP prompt
 
@@ -686,7 +847,7 @@ jobs_set:
   LDA 0x2005
   SUB 48
   CMP 4
-  JC ext_6
+  JC ext_7
   STA jobmask
   LDI 2
   STA 0xff07           ; discard stale timer notification on reconfiguration
@@ -711,18 +872,18 @@ jobs_show:
 save_parse:
   LDA 0x2006
   CMP 32
-  JNZ ext_6
+  JNZ ext_7
   TXA
   SUB 7
   STA newlen
   LDA 0x2005
   CALL fs_slot
-  JNC ext_6
+  JNC ext_7
   JMP fs_write
 cat_parse:
   LDA 0x2004
   CALL fs_slot
-  JNC ext_6
+  JNC ext_7
   CALL fs_find
   LDA alen
   JZ fs_missing
@@ -742,7 +903,7 @@ fs_cat_loop:
 del_parse:
   LDA 0x2004
   CALL fs_slot
-  JNC ext_6
+  JNC ext_7
   LDI 0
   STA newlen
   JMP fs_write
@@ -990,7 +1151,7 @@ missing_text:
 missing_text_loop:
   LDAX missing_text_data
   JZ missing_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP missing_text_loop
 missing_text_done:
@@ -1004,7 +1165,7 @@ saved_text:
 saved_text_loop:
   LDAX saved_text_data
   JZ saved_text_done
-  STA 0xff00
+  CALL putc
   INX
   JMP saved_text_loop
 saved_text_done:
@@ -1018,7 +1179,7 @@ storage_error:
 storage_error_loop:
   LDAX storage_error_data
   JZ storage_error_done
-  STA 0xff00
+  CALL putc
   INX
   JMP storage_error_loop
 storage_error_done:
@@ -1026,3 +1187,60 @@ storage_error_done:
 storage_error_data:
   .ascii "ERR storage\r\n"
   .byte 0
+
+; 16 text colours, low byte {green, blue} then red. 1 is the paper, 15 the ink.
+colours:
+  .byte 0,0,19,0,162,2,170,2,34,10,42,10,82,10,170,10
+  .byte 85,5,95,5,245,5,255,5,85,15,95,15,245,15,255,15
+; Generated by tools/font.py: characters 32 to 127.
+font:
+  .byte 0,0,0,0,0,0,0,0,16,16,16,16,16,0,16,0
+  .byte 40,40,40,0,0,0,0,0,40,40,124,40,124,40,40,0
+  .byte 16,60,80,56,20,120,16,0,96,100,8,16,32,76,12,0
+  .byte 48,72,80,32,84,72,52,0,16,16,32,0,0,0,0,0
+  .byte 8,16,32,32,32,16,8,0,32,16,8,8,8,16,32,0
+  .byte 0,16,84,56,84,16,0,0,0,16,16,124,16,16,0,0
+  .byte 0,0,0,0,48,16,32,0,0,0,0,124,0,0,0,0
+  .byte 0,0,0,0,0,48,48,0,0,4,8,16,32,64,0,0
+  .byte 56,68,76,84,100,68,56,0,16,48,16,16,16,16,56,0
+  .byte 56,68,4,8,16,32,124,0,124,8,16,8,4,68,56,0
+  .byte 8,24,40,72,124,8,8,0,124,64,120,4,4,68,56,0
+  .byte 24,32,64,120,68,68,56,0,124,4,8,16,32,32,32,0
+  .byte 56,68,68,56,68,68,56,0,56,68,68,60,4,8,48,0
+  .byte 0,48,48,0,48,48,0,0,0,48,48,0,48,16,32,0
+  .byte 8,16,32,64,32,16,8,0,0,0,124,0,124,0,0,0
+  .byte 32,16,8,4,8,16,32,0,56,68,4,8,16,0,16,0
+font1:
+  .byte 56,68,4,52,84,84,56,0,56,68,68,124,68,68,68,0
+  .byte 120,68,68,120,68,68,120,0,56,68,64,64,64,68,56,0
+  .byte 120,68,68,68,68,68,120,0,124,64,64,120,64,64,124,0
+  .byte 124,64,64,120,64,64,64,0,56,68,64,92,68,68,60,0
+  .byte 68,68,68,124,68,68,68,0,56,16,16,16,16,16,56,0
+  .byte 28,8,8,8,8,72,48,0,68,72,80,96,80,72,68,0
+  .byte 64,64,64,64,64,64,124,0,68,108,84,84,68,68,68,0
+  .byte 68,100,84,76,68,68,68,0,56,68,68,68,68,68,56,0
+  .byte 120,68,68,120,64,64,64,0,56,68,68,68,84,72,52,0
+  .byte 120,68,68,120,80,72,68,0,60,64,64,56,4,4,120,0
+  .byte 124,16,16,16,16,16,16,0,68,68,68,68,68,68,56,0
+  .byte 68,68,68,68,68,40,16,0,68,68,68,84,84,84,40,0
+  .byte 68,68,40,16,40,68,68,0,68,68,40,16,16,16,16,0
+  .byte 124,4,8,16,32,64,124,0,56,32,32,32,32,32,56,0
+  .byte 0,64,32,16,8,4,0,0,56,8,8,8,8,8,56,0
+  .byte 16,40,68,0,0,0,0,0,0,0,0,0,0,0,124,0
+font2:
+  .byte 32,16,8,0,0,0,0,0,0,0,56,4,60,68,60,0
+  .byte 64,64,88,100,68,68,120,0,0,0,56,64,64,68,56,0
+  .byte 4,4,52,76,68,68,60,0,0,0,56,68,124,64,56,0
+  .byte 24,36,32,112,32,32,32,0,0,0,60,68,68,60,4,56
+  .byte 64,64,88,100,68,68,68,0,16,0,48,16,16,16,56,0
+  .byte 8,0,24,8,8,72,48,0,64,64,72,80,96,80,72,0
+  .byte 48,16,16,16,16,16,56,0,0,0,104,84,84,68,68,0
+  .byte 0,0,88,100,68,68,68,0,0,0,56,68,68,68,56,0
+  .byte 0,0,120,68,68,120,64,64,0,0,60,68,68,60,4,4
+  .byte 0,0,88,100,64,64,64,0,0,0,56,64,56,4,120,0
+  .byte 32,32,112,32,32,36,24,0,0,0,68,68,68,76,52,0
+  .byte 0,0,68,68,68,40,16,0,0,0,68,68,84,84,40,0
+  .byte 0,0,68,40,16,40,68,0,0,0,68,68,68,60,4,56
+  .byte 0,0,124,8,16,32,124,0,8,16,16,32,16,16,8,0
+  .byte 16,16,16,16,16,16,16,0,32,16,16,8,16,16,32,0
+  .byte 0,0,32,84,8,0,0,0,0,0,0,0,0,0,0,0
