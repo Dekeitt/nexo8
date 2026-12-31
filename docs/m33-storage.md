@@ -6,6 +6,8 @@ Dar utilidad a una CPU de 8 bits con un presupuesto estricto sin añadir instruc
 
 ## Planificador
 
+**Sustituido en NexoOS 0.7 por [tareas de verdad](tasks.md).** Lo que sigue describe el despacho antiguo.
+
 Dos trabajos estáticos, cada uno ilustra un handler de ejecución acotada que incrementa un contador modulo 256. `jobs 0..3` define máscara; `jobs` imprime máscara:contador0:contador1 en hexadecimal. El vector 0012h (`CALL 0x0012`) usa un solo stack; X intacto, A/flags volátiles. No hay creación de procesos, ni cambio de contexto arbitrario. La aplicación debe cooperar y no habilitar IRQ.
 
 El dispatcher se llama en getc y en yield; comprueba el evento sticky del timer, lo reconoce una vez, invoca cada handler seleccionado en orden fijo y retorna. Los eventos se coalescen: un contador de servicios NO es un reloj, y trabajo largo (incluyendo UART bloqueante, FRAM o una app sin yield) puede retrasar un handler. El reloj coherente de 16 bits sigue disponible mediante ABI. Sin tareas (valor por defecto), solo RX despierta WFE, conservando el reposo sin transacciones. Con tareas, RX y timer despiertan; los handlers no bloquean. No se promete latencia real sin medición.

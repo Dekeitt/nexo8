@@ -87,14 +87,14 @@ def reference(rom):
 MEMORY_ALU = ["ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"]
 
 
-def random_program(seed, memory_alu=False, short=False):
+def random_program(seed, memory_alu=False, short=False, stack=False):
     rng = random.Random(seed)
     lines = ["LDX 0", "LDI 0"]
     for _ in range(80):
         op = rng.choice(["LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR",
                          "XOR", "CMP", "INX", "TAX", "TXA", "NOP",
                          "LDA", "STA", "LDAX", "STAX", "stack", "call"]
-                        + MEMORY_ALU * memory_alu)
+                        + MEMORY_ALU * memory_alu + ["TSX", "TXS"] * 2 * stack)
         if op in ("LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR", "XOR", "CMP"):
             lines.append(f"{op} {rng.randrange(256)}")
         elif op in ("LDA", "STA", "LDAX", "STAX") or op in MEMORY_ALU:
@@ -245,6 +245,16 @@ def workloads():
         "JMP 0x2000\ncode: .byte 0x10,1,0x52,0x04,0xff"), False
     for seed in range(60, 80):
         yield f"random-{seed:02}", assemble(random_program(seed, True, True)), False
+    # ISA v0.4. SP set from an X still being computed, and used by the next instruction.
+    yield "stack-pointer", assemble(
+        "CALL sub\nTSX\nTXS\nTSX\nLDX 0x80\nTXS\nPUSH\nTSX\nLDI 0x40\nTAX\nTXS\nTSX\nTXA\n"
+        "STA 0x3f41\nLDI there\nSTA 0x3f40\nLDI 0\nLDX 0x40\nTXS\nPOP\nLDX 0x3f\nINX\nTXS\n"
+        "LDI 0\nSTA 0x3f41\nTXS\nRET\nHLT\nthere: LDX 0\nTXS\nPUSH\nCALL sub\nTSX\nLDX 255\nTXS\n"
+        "POP\nTSX\nHLT\nsub: TSX\nTXA\nPUSH\nPOP\nRET"), False
+    for x, op in ((0xFF, "RET"), (0, "POP"), (0xFF, "PUSH"), (1, "CALL there")):
+        yield f"stack-edge-{op[:4]}", assemble(f"LDX {x}\nTXS\n{op}\nthere: TSX\nHLT"), op == "RET"
+    for seed in range(80, 100):
+        yield f"random-{seed:02}", assemble(random_program(seed, True, True, True)), False
 
 
 def write_rom(path, rom):

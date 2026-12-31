@@ -23,7 +23,7 @@ class SampledBus(Bus):
 
 def random_program(rng,compact):
     """Random main program and handler; the handler ends in IRET."""
-    simple=["INX","TAX","TXA","NOP","LDI {i}","LDX {i}","ADD {i}","ADC {i}","SUB {i}","AND {i}",
+    simple=["INX","TAX","TXA","TSX","NOP","LDI {i}","LDX {i}","ADD {i}","ADC {i}","SUB {i}","AND {i}",
             "OR {i}","XOR {i}","CMP {i}","LDA {m}","STA {m}","LDAX {m}","STAX {m}","ADDM {m}",
             "ADCM {m}","SUBM {m}","CMPM {m}","PUSH\n POP","CALL sub","EI"]
     def line(ops):

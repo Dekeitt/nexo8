@@ -17,6 +17,7 @@ jobs:
       - run: python3 -m emulator.nexo8 hello.bin
       - run: python3 benchmarks/run.py
       - run: python3 benchmarks/density.py
+      - run: python3 benchmarks/tasks.py
       - run: python3 tests/rtl_equivalence.py --reference-only
   rtl:
     runs-on: ubuntu-latest

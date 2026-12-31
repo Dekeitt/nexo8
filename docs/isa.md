@@ -1,6 +1,6 @@
-# ISA Nexo8 v0.3 (experimental, compatible con v0.1 y v0.2)
+# ISA Nexo8 v0.4 (experimental, compatible con las anteriores)
 
-v0.2 añade a v0.1 dos grupos de instrucciones y no cambia nada más: 02–05, [espera e interrupciones](events-m3.md), y 28–2E, [operar A con memoria](memory-alu.md). v0.3 añade solo [formas cortas](short-forms.md) de 14 instrucciones que ya existían.
+v0.2 añade a v0.1 dos grupos de instrucciones y no cambia nada más: 02–05, [espera e interrupciones](events-m3.md), y 28–2E, [operar A con memoria](memory-alu.md). v0.3 añade solo [formas cortas](short-forms.md) de 14 instrucciones que ya existían. v0.4 añade TXS y TSX, para [una pila por tarea](tasks.md#dos-instrucciones-nuevas-isa-v04).
 
 Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) y C (acarreo), HALT. Reset: A=X=0, PC=0, SP=4000h, Z=C=0. Los operandos de 16 bits son little-endian. La aritmética de A y X es módulo 256; PC y dirección efectiva módulo 65536.
 
@@ -12,6 +12,7 @@ Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) 
 | 03 | EI | 1 | habilita IRQ, sin anidamiento |
 | 04 | DI | 1 | deshabilita IRQ |
 | 05 | IRET | 1 | restaura contexto sombra de IRQ; fallo fuera del handler |
+| 06 | TXS | 1 | SP=3F00h+X, sin cambiar indicadores |
 | 10 | LDI imm8 | 2 | A=imm8, Z |
 | 11 | LDA addr16 | 3 | A=M[addr], Z |
 | 12 | STA addr16 | 3 | M[addr]=A |
@@ -21,6 +22,7 @@ Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) 
 | 16 | STAX addr16 | 3 | M[addr+X]=A |
 | 17 | TAX | 1 | X=A, Z |
 | 18 | TXA | 1 | A=X, Z |
+| 19 | TSX | 1 | X=byte bajo de SP, Z |
 | 20 | ADD imm8 | 2 | A=A+imm8, Z,C |
 | 21 | SUB imm8 | 2 | A=A-imm8, Z,C (C=sin préstamo) |
 | 22 | AND imm8 | 2 | A=A & imm8, Z |

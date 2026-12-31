@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 module tb_os #(
-    parameter ROM_FILE="build/boot.hex", APP_FILE="build/app.hex",
-    parameter USE_SPRAM=0, APP_LEN=28
+    parameter ROM_FILE="build/boot.hex", APP_FILE="build/app.hex", DISK_FILE="build/disk.hex",
+    parameter USE_SPRAM=0, APP_LEN=28, COUNTER=0
 );
     localparam DIV=104, T=10;
     logic clk=0,rst=1,rx=1;
@@ -35,8 +35,8 @@ module tb_os #(
         if(!rst) cycles=cycles+1;
         if(retire_valid) retired=retired+1;
         if(dut.bus_valid && dut.bus_ready && dut.bus_write) begin
-            if(dut.bus_addr==16'h2025) job0_calls=job0_calls+1;
-            if(dut.bus_addr==16'h2026) job1_calls=job1_calls+1;
+            if(dut.bus_addr==16'h3e00+COUNTER) job0_calls=job0_calls+1;
+            if(dut.bus_addr==16'h3d00+COUNTER) job1_calls=job1_calls+1;
         end
         if(init_done && dut.cpu.sp < minsp) minsp=dut.cpu.sp;
         if(faulted) $fatal(1,"OS fault %d",fault_code);
@@ -98,7 +98,7 @@ module tb_os #(
         end
     endtask
     initial begin
-        $readmemh(APP_FILE,app);
+        $readmemh(APP_FILE,app); $readmemh(DISK_FILE,media.mem);
         repeat(5) @(negedge clk); rst=0;
         wait(prompt_count==1);
         repeat(256) @(negedge clk); // let prompt TX and firmware settle
@@ -115,13 +115,13 @@ module tb_os #(
         command("ls",0); command("save 0 persistent",0); command("add 0 text",0); command("store hello",0);
         command("cat 0",0); command("cat hello",0); command("ls",0);
         command("del 0",0); command("cat 0",0); command("run hello",0); command("ls",0);
-        command("jobs 3",0);
+        command("bg count",0); command("bg count",0); command("ps",0);
         job0_before=job0_calls; job1_before=job1_calls;
         repeat(36000) @(negedge clk);
         if(job0_calls-job0_before<2 || job1_calls-job1_before<2 ||
            (job0_calls-job0_before)-(job1_calls-job1_before)>1 ||
            (job1_calls-job1_before)-(job0_calls-job0_before)>1) $fatal(1,"scheduler missed timer/fairness");
-        command("jobs 0",0);
+        command("kill 1",0); command("kill 2",0); command("ps",0);
         job0_before=job0_calls; job1_before=job1_calls;
         repeat(12000) @(negedge clk);
         if(job0_calls!=job0_before || job1_calls!=job1_before) $fatal(1,"disabled scheduler woke");

@@ -9,47 +9,57 @@ from emulator.nexo8 import CPU
 from emulator.nexo8_os import MonitorBus, drive
 from tools.assemble import assemble
 from tools.rom_image import rom_text
+from tools.task import build
+from test_storage import disk as written_disk
 
 
 def normalize(data):
-    data = re.sub(rb"[0-9A-F]{4} ms \(hex, mod 65536\)", b"XXXX ms (hex, mod 65536)", data)
-    return re.sub(rb"(?m)^(0[03]):[0-9A-F]{2}:[0-9A-F]{2}\r$", rb"\1:XX:XX\r", data)
+    return re.sub(rb"[0-9A-F]{4} ms \(hex, mod 65536\)", b"XXXX ms (hex, mod 65536)", data)
 
 
 def screen(cells, scroll):
     """The 30 visible rows of text, checking the colour of every cell."""
     rows = [cells[(row + scroll // 8) % 32 * 64:][:40] for row in range(30)]
     assert {cell >> 8 for row in rows for cell in row} == {0x1F}
-    text = "\n".join("".join(chr(cell & 255) for cell in row).rstrip() for row in rows)
-    return re.sub(r"(?m)^(0[03]):[0-9A-F]{2}:[0-9A-F]{2}$", r"\1:XX:XX", text)
+    return "\n".join("".join(chr(cell & 255) for cell in row).rstrip() for row in rows)
 
 
 def session(app):
     """What is typed: every command, its errors, and a program loaded and run."""
     return (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
               b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rls\rsave 0 persistent\radd 0 text\rstore hello\rcat 0\rcat hello\rls\r"
-            b"del 0\rcat 0\rrun hello\rls\rjobs 3\rjobs 0\rhalt\r")
+            b"del 0\rcat 0\rrun hello\rls\r"
+            b"bg count\rbg count\rps\rkill 1\rkill 2\rps\rhalt\r")
+
+
+# Counts milliseconds, without ever using more than its turn.
+COUNT = "loop: LDI 1\n CALL 0x0018\n LDA count\n ADD 1\n STA count\n JMP loop\ncount: .byte 0\n"
 
 
 def main():
     source=(ROOT/"os/nexoos.asm").read_text()
     image = assemble(source)
-    # One-byte change only: all addresses/firmware logic are otherwise identical.
-    assert source.count("  WFE ")==1
-    poll=assemble(source.replace("  WFE ","  NOP "))
-    assert len(poll)==len(image) and sum(a!=b for a,b in zip(poll,image))==1
+    # Only the opcode of each WFE changes: all addresses/firmware logic are otherwise identical.
+    waits=source.count("  WFE")  # with and without background tasks
+    assert waits==2
+    poll=assemble(source.replace("  WFE","  NOP"))
+    assert len(poll)==len(image) and sum(a!=b for a,b in zip(poll,image))==waits
     app = assemble((ROOT/"os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)
     script = session(app)
-    cpu = CPU(MonitorBus(image,script))
+    count = build(COUNT)
+    media = written_disk({"count": ("P", count)})
+    cpu = CPU(MonitorBus(image,script,bytearray(media)))
     peak = drive(cpu)
     expected = normalize(bytes(cpu.bus.output))
     assert cpu.halted and cpu.sp == 0x4000
     vram = cpu.bus.gpu.vram
     picture = screen([vram[n] | vram[n + 1] << 8 for n in range(0, 4096, 2)], cpu.bus.gpu.reg[8])
     # What a person reads is the end of the serial transcript.
-    assert picture.rstrip().endswith("nexo> halt\nHALT") and "nexo> jobs 0\n00:XX:XX" in picture
+    assert picture.rstrip().endswith("nexo> ps\nFREE 1E00\nnexo> halt\nHALT")
+    assert "1 3E00 count\n2 3D00 count\nFREE 1C00\n" in picture
     with tempfile.TemporaryDirectory() as d:
-        d=Path(d); exe=d/"unit.vvp"; app_file=d/"app.hex"
+        d=Path(d); exe=d/"unit.vvp"; app_file=d/"app.hex"; disk_file=d/"disk.hex"
+        disk_file.write_text("\n".join(f"{b:02x}" for b in media)+"\n",encoding="ascii")
         app_file.write_text("\n".join(f"{b:02x}" for b in app)+"\n",encoding="ascii")
         for unit in ("tb_uart_rx","tb_timer"):
             compile_tb(unit,exe)
@@ -60,6 +70,7 @@ def main():
             run(["iverilog","-g2012","-s","tb_os","-o",str(program),
                  f'-Ptb_os.ROM_FILE="{rom_file}"',f'-Ptb_os.APP_FILE="{app_file}"',
                  f"-Ptb_os.APP_LEN={len(app)}",f"-Ptb_os.USE_SPRAM={spram}",
+                 f'-Ptb_os.DISK_FILE="{disk_file}"',f"-Ptb_os.COUNTER={(count[5]|count[6]<<8)-1}",
                  *SOURCES,"rtl/soc/tb_os.sv"])
             return run(["vvp",str(program)],timeout=170).splitlines()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
@@ -85,7 +96,7 @@ def main():
                 assert 0<=wake<100, wake
                 print(f"PASS OS {mode} SPRAM={spram}: {count} pin-level UART bytes, boot={bc} cycles, retired_at_prompt={br}, total_cycles={cycles}, retired={retired}, peak_stack={stack}B")
                 print(f"BENCH {mode} SPRAM={spram}: idle_window={window}, sleeping={sleep}, retired={ir}, bus_transactions={ops}, rx_to_pop_cycles={wake}")
-    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript, screen and FRAM except independently clocked timer and job counters")
+    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript, screen and FRAM except independently clocked timer")
 
 
 if __name__=="__main__":

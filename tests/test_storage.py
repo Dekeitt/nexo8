@@ -121,6 +121,11 @@ class StorageTests(unittest.TestCase):
         self.assertIn(b"run t\r\nERR type\r\n", out)
         self.assertEqual(out.count(b"\r\nHELLO APP\r\n"), 2)
 
+    def test_store_after_the_application_wrote_its_variables(self):
+        image = assemble(" LDX 0\nk: LDI 99\n STAX 0x2040\n INX\n TXA\n CMP 192\n JNZ k\n RET\n", origin=0x2100, max_size=255) + bytes(300)
+        cpu, _, _ = session(load_command(image) + b"run\rstore p\rhalt\r")
+        self.assertEqual(files(cpu.bus.fram), {"p": ("P", image)})
+
     def test_full_disk_keeps_every_file(self):
         image = bytes(7680)  # 4 x 30 blocks and 4 left
         fram = disk({f"p{n}": ("P", image) for n in range(4)})
@@ -277,39 +282,6 @@ class StorageTests(unittest.TestCase):
         self.assertEqual((bus.read(0xff09),bus.read(0xff08)),(0,1))
         bus.write(0xff08,255); bus.write(0xff09,127)
         self.assertEqual([bus.read(0xff0a),bus.read(0xff0a)],[0x52,0x85])
-
-class SchedulerTests(unittest.TestCase):
-    def settle(self,cpu):
-        for _ in range(2000):
-            cpu.step()
-            if cpu.sleeping and not cpu.bus.event_pending:
-                return
-        self.fail("did not return to sleep")
-    def test_timer_wake_bounded_fair_and_disabled(self):
-        bus=MonitorBus(ROM,b"jobs 3\r")
-        cpu=CPU(bus)
-        drive(cpu,prompt=True); drive(cpu,prompt=True)
-        self.settle(cpu)
-        self.assertEqual(bus.event_mask,3)
-        for tick in range(1,11):
-            a,b=bus.ram[0x25:0x27]
-            before=cpu.retired
-            bus.update_ticks(bus.ticks+1)
-            self.settle(cpu)
-            self.assertEqual(tuple(bus.ram[0x25:0x27]),((a+1)&255,(b+1)&255))
-            self.assertLess(cpu.retired-before,50)
-            self.assertFalse(cpu.irq_enabled)
-        bus.incoming.extend(b"jobs 1\r")
-        drive(cpu,prompt=True); self.settle(cpu)
-        a,b=bus.ram[0x25:0x27]
-        bus.update_ticks(bus.ticks+1); self.settle(cpu)
-        self.assertEqual(tuple(bus.ram[0x25:0x27]),((a+1)&255,b))
-        bus.incoming.extend(b"jobs 0\r")
-        drive(cpu,prompt=True); self.settle(cpu)
-        r=cpu.retired; bus.update_ticks(bus.ticks+1)
-        for _ in range(100): cpu.step()
-        self.assertEqual(cpu.retired,r)
-        self.assertEqual(bus.event_mask,1)
 
 if __name__=="__main__":
     unittest.main()

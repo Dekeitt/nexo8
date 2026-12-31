@@ -10,8 +10,8 @@ WALL = 1
 BODY = 2
 FOOD = 3
 FACE = 4
-ring_low = 0x3d00       ; addresses of the body, by order
-ring_high = 0x3e00
+ring_low = 0x2500       ; addresses of the body, by order
+ring_high = 0x2600
 DIGIT = 0x4028          ; units of the score at +4
 ; Variables, in the free part of the system page.
 cell = 0x2050

@@ -27,7 +27,7 @@ Los 1,4 KiB de la GPU hechos con registros costarían unas 68.000 NAND2: cinco v
 
 ![CPU Nexo8 conectada en SKY130](img/cpu-sky130.png)
 
-Flujo completo con [Yosys y OpenROAD](../hardware/asic/run.py): síntesis con celdas reales, red de alimentación, colocación, árbol de reloj, conexión detallada y extracción de cables.
+CPU con la ISA v0.3; la v0.4 tiene un 2 % más de puertas. Flujo completo con [Yosys y OpenROAD](../hardware/asic/run.py): síntesis con celdas reales, red de alimentación, colocación, árbol de reloj, conexión detallada y extracción de cables.
 
 | | Resultado |
 |---|---:|

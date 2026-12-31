@@ -1,6 +1,6 @@
-# NexoOS 0.6 — monitor ROM y servicios cooperativos
+# NexoOS 0.7 — monitor ROM, archivos y tareas
 
-Sistema mínimo original para la ISA Nexo8 v0.3. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Guarda [archivos con nombre](../docs/nexofs.md) en la FRAM y arranca programas desde ella. Incluye dos trabajos cooperativos estáticos. **No** es todavía un SO multitarea general, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
+Sistema mínimo original para la ISA Nexo8 v0.4. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Guarda [archivos con nombre](../docs/nexofs.md) en la FRAM y arranca programas desde ella. Ejecuta hasta tres programas en [segundo plano](../docs/tasks.md), con multitarea cooperativa. **No** ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
 ## Ejecutar sin FPGA
 
@@ -19,13 +19,13 @@ Crear `build/` antes si no existe. El emulador es funcional (UART sin retardos y
 | `info` | CPU y capacidades |
 | `mem` | RAM reservada, aplicación, pila y espacio libre |
 | `time` | Tiempo de actividad desde fin del scrub, milisegundos hexadecimales módulo 65536 |
-| `jobs` / `jobs 0..3` | Máscara y dos contadores de servicio en hex; 0 deshabilita; 1/2 seleccionan un trabajo; 3 ambos |
+| `bg`, `ps`, `kill` | [Tareas en segundo plano](../docs/tasks.md) |
 | `ls`, `cat`, `save`, `add`, `del` | [Archivos de texto](../docs/nexofs.md#órdenes) |
 | `store NOMBRE` | Guarda en la FRAM la aplicación cargada |
 | `run NOMBRE` | La carga de la FRAM y la ejecuta |
 | `cls` | Restaura y borra la pantalla |
 | `load` | Carga binaria con eco de lectura de RAM, 1–255 bytes |
-| `loadw` | Igual, con la longitud en 2 bytes (bajo, alto): 1–7680 |
+| `loadw` | Igual, con la longitud en 2 bytes (bajo, alto): 1–7680, menos lo que ocupen las tareas |
 | `run` | Ejecuta la aplicación cargada (CALL 2100h) |
 | `halt` | HLT, reiniciar placa para volver al monitor |
 
@@ -35,11 +35,12 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (4097 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (4717 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Entre órdenes las usa el monitor |
 | 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |
-| 3F00–3FFF | 256 | Reserva de pila descendente, SP inicial 4000h |
+| 3F00–3F9F | 160 | [Tabla y pilas de las tareas](../docs/tasks.md#memoria) |
+| 3FA0–3FFF | 96 | Pila de la consola y la aplicación, SP inicial 4000h |
 
 RAM para la aplicación: 7872 B (96%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. De las instrucciones que añadió la ISA v0.2, el monitor utiliza WFE y DI; utiliza también las que [operan A con memoria](../docs/memory-alu.md). Mantiene ABI y páginas existentes.
 
@@ -53,8 +54,9 @@ Vectores ROM de 3 bytes (JMP absoluto); llamar siempre al vector y terminar con 
 | 0006 | getc | bloquea hasta dato o error; C=1 dato válido en A, C=0 error; preserva X; en error no consume el dato |
 | 0009 | ticklo | A = contador bajo y captura lectura coherente de 16 bits |
 | 000C | tickhi | A = alto capturado por ticklo; leer después de ticklo |
-| 0012 | yield | Despacha trabajos habilitados si hay evento de timer; preserva X; A/flags volátiles |
+| 0012 | yield | Deja pasar a las demás tareas; preserva X; A/flags volátiles |
 | 0015 | cls | Restaura la pantalla de texto desde cualquier estado de la GPU y la borra; A, X y flags volátiles |
+| 0018 | sleep | Descansa A milisegundos mientras siguen las demás; preserva X; A/flags volátiles |
 
 Una aplicación puede usar Nexo2D directamente. Si cambia registros, fuente o paleta, debe llamar a `cls` antes de volver, o pedir al usuario que lo haga.
 
@@ -93,6 +95,5 @@ La prueba `tests/apps_integration.py` la carga por los pines de la UART en el So
 [Comparativa de AtomOS, FUZIX, Collapse OS y Contiki](../docs/m3-os-research.md).
 
 - [IRQ, contexto sombra y WFE](../docs/events-m3.md) implementados. Medir potencia real; ampliar el bucle de eventos a handlers cooperativos.
-- Multitarea: varias tareas por turnos, cada una con su pila. Hoy solo hay [dos trabajos fijos](../docs/m33-storage.md).
 - Que las aplicaciones puedan abrir [archivos](../docs/nexofs.md).
 - Medir latencia, potencia y estabilidad en FPGA física. Validar portabilidad de otros SO solo con su ISA y licencia verificadas.

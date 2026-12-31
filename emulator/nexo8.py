@@ -14,6 +14,7 @@ STATUS = 0xFF01
 ISA = {
     "NOP": (0x00, 0), "HLT": (0x01, 0),
     "WFE": (0x02, 0), "EI": (0x03, 0), "DI": (0x04, 0), "IRET": (0x05, 0),
+    "TXS": (0x06, 0), "TSX": (0x19, 0),
     "LDI": (0x10, 1), "LDA": (0x11, 2), "STA": (0x12, 2),
     "LDX": (0x13, 1), "INX": (0x14, 0), "LDAX": (0x15, 2),
     "STAX": (0x16, 2), "TAX": (0x17, 0), "TXA": (0x18, 0),
@@ -191,6 +192,10 @@ class CPU:
             self.set_x(self.a)
         elif op == "TXA":
             self.set_a(self.x)
+        elif op == "TSX":
+            self.set_x(self.sp)
+        elif op == "TXS":  # always in the last page of RAM; no flags
+            self.sp = 0x3F00 | self.x
         elif op in ("ADD", "ADC"):
             total = self.a + arg + (int(self.c) if op == "ADC" else 0)
             self.c = total > 0xFF
