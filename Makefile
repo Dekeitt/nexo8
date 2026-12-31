@@ -55,5 +55,7 @@ pcb:
 	$(PYTHON) hardware/pcb/generate.py
 	kicad-cli sch erc --severity-all --exit-code-violations -o $(BUILD)/pcb-erc.rpt hardware/pcb/nexo8.kicad_sch
 	kicad-cli sch export netlist -o $(BUILD)/nexo8.net hardware/pcb/nexo8.kicad_sch
+	$(PYTHON) hardware/pcb/layout.py $(BUILD)/nexo8.net
+	kicad-cli pcb drc --schematic-parity --severity-error --exit-code-violations -o $(BUILD)/pcb-drc.rpt hardware/pcb/nexo8.kicad_pcb
 	$(PYTHON) tests/test_pcb.py $(BUILD)/nexo8.net
 	kicad-cli sch export pdf -o hardware/pcb/nexo8.pdf hardware/pcb/nexo8.kicad_sch

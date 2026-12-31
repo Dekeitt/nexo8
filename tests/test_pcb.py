@@ -1,10 +1,12 @@
-"""The board schematic against the bitstream pins and the supply rules of the parts.
+"""The board schematic against the bitstream pins and the supply rules of the parts, and the
+copper of the board against the schematic.
 
-Reads hardware/pcb/netlist.txt, taken from KiCad's own netlist, not from the generator.
+Reads hardware/pcb/netlist.txt, taken from KiCad's own netlist, not from the generator, and the
+text of nexo8.kicad_pcb: it needs no KiCad.
 `python3 tests/test_pcb.py FILE.net` rewrites it (see `make pcb`).
 """
 from pathlib import Path
-import re, sys, unittest
+import math, re, sys, unittest
 ROOT = Path(__file__).resolve().parents[1]
 SHORT = ROOT / "hardware/pcb/netlist.txt"
 
@@ -89,6 +91,93 @@ class BoardTests(unittest.TestCase):
         self.assertNotEqual(self.at["J1.A5"], self.at["J1.B5"])
         for pins, bridge in ((("A6", "B6"), 8), (("A7", "B7"), 7)):
             for pin in pins: self.assertEqual(self.at[f"J1.{pin}"], self.at[f"U4.{bridge}"])
+
+def tree(text):
+    """The lists of a KiCad file."""
+    stack = [[]]
+    for word in re.findall(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()"]+', text):
+        if word == "(": stack.append([])
+        elif word == ")": last = stack.pop(); stack[-1].append(last)
+        else: stack[-1].append(word.strip('"'))
+    return stack[0][0]
+
+def get(item, *names):
+    for name in names: item = next((i for i in item if isinstance(i, list) and i[:1] == [name]), [])
+    return [float(v) if re.fullmatch(r"-?[\d.]+", v) else v for v in item[1:] if isinstance(v, str)]
+
+class CopperTests(unittest.TestCase):
+    """Follows the copper itself, without KiCad's own check of what is joined."""
+    @classmethod
+    def setUpClass(cls):
+        board = tree((ROOT / "hardware/pcb/nexo8.kicad_pcb").read_text()); kind = lambda k: [i for i in board if i[:1] == [k]]
+        names = {n[1]: n[2] for n in kind("net")}
+        cls.pads, cls.copper, cls.values = [], {}, {}
+        for foot in kind("footprint"):
+            x, y, *turn = get(foot, "at"); turn = math.radians(turn[0] if turn else 0)
+            ref, value = (next(p[2] for p in foot if p[:1] == ["property"] and p[1] == k) for k in ("Reference", "Value")); cls.values[ref] = value
+            for pad in (i for i in foot if i[:1] == ["pad"]):
+                px, py, *angle = get(pad, "at"); layers = next(i for i in pad if i[:1] == ["layers"])
+                if not any("Cu" in name for name in layers): continue
+                faces = {f for f in ("F.Cu", "B.Cu") if f in layers or "*.Cu" in layers or "F&B.Cu" in layers}
+                cls.pads.append(dict(name=f"{ref}.{pad[1]}", net=(get(pad, "net") + ["", ""])[1], faces=faces, x=x + px * math.cos(turn) + py * math.sin(turn), y=y - px * math.sin(turn) + py * math.cos(turn),
+                    size=get(pad, "size"), turn=math.radians(angle[0] if angle else 0), hole="thru" in pad[2]))
+        for t in kind("segment"): cls.copper.setdefault(names[str(int(get(t, "net")[0]))], []).append(dict(a=get(t, "start"), b=get(t, "end"), w=get(t, "width")[0], faces={get(t, "layer")[0]}, hole=False))
+        for v in kind("via"): cls.copper.setdefault(names[str(int(get(v, "net")[0]))], []).append(dict(a=get(v, "at"), b=get(v, "at"), w=get(v, "size")[0], faces={"F.Cu", "B.Cu"}, hole=True))
+        cls.poured = [(get(z, "net_name")[0], [[float(v) for v in p[1:]] for p in next(i for i in z if i[:1] == ["polygon"])[1][1:]]) for z in kind("zone") if get(z, "priority")]
+        cls.planes = {get(z, "layer")[0]: get(z, "net_name")[0] for z in kind("zone") if not get(z, "priority") and get(z, "net_name") and "In" in str(get(z, "layer"))}
+
+    @staticmethod
+    def on(pad, point):
+        dx, dy = point[0] - pad["x"], point[1] - pad["y"]; c, s = math.cos(pad["turn"]), math.sin(pad["turn"])
+        return abs(dx * c - dy * s) <= pad["size"][0] / 2 and abs(dx * s + dy * c) <= pad["size"][1] / 2
+    @staticmethod
+    def gap(t, p):
+        (x, y), (u, v) = t["a"], t["b"]; dx, dy = u - x, v - y; l = dx * dx + dy * dy
+        k = max(0, min(1, ((p[0] - x) * dx + (p[1] - y) * dy) / l)) if l else 0
+        return math.hypot(p[0] - x - k * dx, p[1] - y - k * dy) - t["w"] / 2
+
+    def test_pads_carry_the_nets_of_the_schematic(self):
+        nets, values = SHORT.read_text().split("\n\n")
+        drawn = {f"{line.split(': ')[0]}": set(line.split(": ")[1].split()) for line in nets.splitlines()}; made = {}
+        for pad in self.pads:
+            if pad["net"] and not pad["net"].startswith("unconnected-"): made.setdefault(pad["net"], set()).add(pad["name"])
+        self.assertEqual(made, drawn); self.assertEqual(self.values, dict(line.split(" = ") for line in values.splitlines()))
+
+    def test_every_net_is_one_piece_of_copper(self):
+        self.assertEqual(self.planes, {"In1.Cu": "GND", "In2.Cu": "+3V3"})
+        for net in {p["net"] for p in self.pads if p["net"] and not p["net"].startswith("unconnected-")}:
+            pads = [p for p in self.pads if p["net"] == net]; copper = self.copper.get(net, []); pours = [z for n, z in self.poured if n == net]
+            group = list(range(len(pads) + len(copper) + len(pours) + 1)); plane = len(group) - 1
+            def find(i):
+                while group[i] != i: i = group[i]
+                return i
+            def join(i, j): group[find(i)] = find(j)
+            for i, p in enumerate(pads):
+                for j, q in enumerate(pads):
+                    if p["hole"] and p["faces"] & q["faces"] and self.on(q, (p["x"], p["y"])): join(i, j)
+            for i, t in enumerate(copper, len(pads)):
+                for j, p in enumerate(pads):
+                    if t["faces"] & p["faces"] and (self.on(p, t["a"]) or self.on(p, t["b"]) or self.gap(t, (p["x"], p["y"])) < 0): join(i, j)
+                for j, o in enumerate(copper[:i - len(pads)], len(pads)):
+                    if t["faces"] & o["faces"] and min(self.gap(o, t["a"]), self.gap(o, t["b"]), self.gap(t, o["a"]), self.gap(t, o["b"])) < 0: join(i, j)
+            for k, zone in enumerate(pours, len(pads) + len(copper)):
+                xs, ys = zip(*zone); inside = lambda x, y: min(xs) < x < max(xs) and min(ys) < y < max(ys)
+                for j, p in enumerate(pads):
+                    if "F.Cu" in p["faces"] and inside(p["x"], p["y"]): join(j, k)
+                for j, t in enumerate(copper, len(pads)):
+                    if "F.Cu" in t["faces"] and inside(*t["a"]): join(j, k)
+            if net in self.planes.values():
+                for j, item in enumerate(pads + copper):
+                    if item["hole"]: join(j, plane)
+            with self.subTest(net=net): self.assertEqual(len({find(i) for i in range(len(pads))}), 1)
+
+    def test_pairs_are_straight_equal_and_on_one_face(self):
+        length = lambda net: sum(math.dist(t["a"], t["b"]) for t in self.copper[net])
+        for pair, skew in (("TMDS0", 0.01), ("TMDS1", 0.01), ("TMDS2", 0.01), ("TMDSC", 0.01)):
+            for sign in "PN": self.assertEqual({(t["w"], *t["faces"]) for t in self.copper[f"{pair}_{sign}"]}, {(0.25, "F.Cu")})
+            self.assertLess(abs(length(pair + "_P") - length(pair + "_N")), skew)
+        for net in ("USB_DP", "USB_DN", "SW_1V2", "SW_3V3", "XTAL_IN", "XTAL_OUT"): self.assertEqual({f for t in self.copper[net] for f in t["faces"]}, {"F.Cu"})
+        self.assertLess(abs(length("USB_DP") - length("USB_DN")), 2)
 
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1].endswith(".net"): convert(sys.argv.pop())
