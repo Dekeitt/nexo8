@@ -14,7 +14,7 @@ F, B = pcbnew.F_Cu, pcbnew.B_Cu
 CLEARANCE, VIA, DRILL = 0.125, 0.45, 0.25
 # Width in mm: 99.5 ohm for the video pairs and 90 for USB, on 0.21 mm of FR-4 over the ground plane.
 VIDEO, USB = 0.25, 0.28
-WIDE = {n: 0.5 for n in "VBUS +5V +5V_VIDEO SW_1V2 SW_3V3 +1V2".split()} | {n: 0.3 for n in "+1V2_FPGA +3V3_FPGA +3V3_TMDS +3V3_VPLL +3V3_PHY +3V3_PLL +1V8_USB VCC_PLL".split()}
+WIDE = {n: 0.5 for n in "VBUS +5V +5V_VIDEO SW_1V2 SW_3V3 +1V2".split()} | {n: 0.3 for n in "+1V2_FPGA +3V3_FPGA +3V3_TMDS +3V3_VPLL +3V3_DVDD +3V3_PHY +3V3_PLL +1V8_USB VCC_PLL".split()}
 TOP = ("SW_", "XTAL_", "FB_")  # Nets that switch or listen hard: they stay on the face of their parts.
 FEED = 0.9  # Depth of the row of holes that takes 3.3 V from its regulator to the plane.
 PLANES = {"GND": pcbnew.In1_Cu, "+3V3": pcbnew.In2_Cu}
@@ -36,8 +36,8 @@ PLACE = {"J1": (3.67, 22, -90), "U1": (12.5, 22, 180), "U4": (25.05, 22.55, 0), 
     "D1": (36, 4, 0), "D2": (41, 4, 0), "D3": (46, 4, 0), "H1": (4, 4, 0), "H2": (WIDTH - 4, 4, 0), "H3": (4, HEIGHT - 4, 0), "H4": (WIDTH - 4, HEIGHT - 4, 0)}
 # The pin each capacitor serves, in the order they take their place.
 NEAR = dict(x.split(":") for x in """C28:U6.5 C29:U6.30 C31:U6.1 C32:U6.22 C33:U6.24 C34:U6.33 C26:U6.29 C1:U2.4 C2:U3.4 C3:U2.6 C6:U3.6 C4:L1.2 C7:L2.2 C5:C4.1 C8:C7.1
-    C12:U4.4 C14:U4.9 C16:U4.12 C17:U4.37 C18:U4.64 C15:U4.49 C20:U4.20 C21:U4.31 C22:U4.42 C23:U4.56 C24:U4.50 C9:Y1.1 C10:Y1.3 C40:U9.23 C41:U9.29 C43:U9.18 C45:U9.1 C46:U9.12 C47:U9.33
-    C38:J3.18 C35:U7.8 C36:U8.8 C37:Y2.4 C39:C40.1 C42:C43.1 C44:C45.1 C11:C12.1 C13:C14.1 C19:U5.6 C25:C26.1 C27:C28.1 C30:C31.1 R31:U6.38 R11:U4.6 R32:U9.19 R28:C25.1""".split())
+    C12:U4.4 C14:U4.9 C16:U4.12 C17:U4.37 C18:U4.64 C15:U4.49 C20:U4.20 C21:U4.31 C22:U4.42 C23:U4.56 C24:U4.50 C9:Y1.1 C10:Y1.3 C40:U9.23 C41:U9.29 C43:U9.18 C48:U9.18 C49:U9.18 C45:U9.1 C46:U9.12 C47:U9.33
+    C38:J3.18 C35:U7.8 C36:U8.8 C37:Y2.4 C39:C40.1 C42:C43.1 C44:C45.1 FB5:C44.1 C11:C12.1 C13:C14.1 C19:U5.6 C25:C26.1 C27:C28.1 C30:C31.1 R31:U6.38 R11:U4.6 R32:U9.19 R28:C25.1""".split())
 
 def overlap(a, b, gap=0.0): return a[0] < b[2] + gap and b[0] < a[2] + gap and a[1] < b[3] + gap and b[1] < a[3] + gap
 

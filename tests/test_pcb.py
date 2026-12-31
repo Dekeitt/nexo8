@@ -86,6 +86,17 @@ class BoardTests(unittest.TestCase):
                          {15: "+3V3", 9: "+3V3", 3: "+3V3", 13: "GND", 10: "+3V3", 35: "GND", 34: "GND", 56: "GND"})
         self.assertEqual(self.ohms(self.at["U9.19"], self.at["U9.23"]), 510)
 
+    def test_serial_eeprom(self):
+        # FT2232H data sheet 2.6, table 3.4: data in straight, data out through 2.2k with 10k up.
+        self.assertEqual(self.at["U5.3"], self.at["U4.61"]); self.assertEqual(self.ohms(self.at["U5.1"], self.at["U4.61"]), 2200)
+        for pin in ("U5.1", "U5.5", "U5.4"): self.assertEqual(self.ohms("+3V3", self.at[pin]), 10000)
+
+    def test_regulators_see_the_capacitance_they_take(self):
+        # TLV62569 data sheet, table 4: 10 to 47 uF, ferrites and bridges included.
+        for rail, more in (("+1V2", ["+1V2_FPGA"]), ("+3V3", ["+3V3_FPGA", "+3V3_PHY", "+3V3_PLL", "+3V3_TMDS", "+3V3_VPLL", "+3V3_DVDD"])):
+            total = sum(float(v[:-1]) * (1 if v[-1] == "u" else 1e-3) for net in [rail, *more] for v in self.bridge(net, "GND", "C"))
+            self.assertTrue(10 <= total <= 47, f"{rail}: {total} uF")
+
     def test_usb_c(self):
         for pin in ("A5", "B5"): self.assertEqual(self.ohms(self.at[f"J1.{pin}"], "GND"), 5100)
         self.assertNotEqual(self.at["J1.A5"], self.at["J1.B5"])
