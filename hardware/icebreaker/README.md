@@ -50,3 +50,5 @@ La generación del bitstream y un timing aprobado en herramientas no demuestran 
 Con `make fpga-os`, tras reset se espera `NexoOS 0.2` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
 
 M3.2 instancia un SB_GB para el reloj de placa y usa `--no-promote-globals` en nextpnr para reservar los demás buffers globales. La opción más selectiva `--no-promote-ce` no está disponible en la versión 0.9-3 del CI, por eso no se usa. Para comparar la promoción automática: `make fpga-os NEXTPNR_GLOBALS=`. [Referencia de opciones de nextpnr](https://github.com/YosysHQ/nextpnr/blob/main/ice40/main.cc).
+
+[Resultado de la compilación M3.2](../../docs/m32-validation.md): 1/8 buffers globales y Fmax 19,31 MHz estimada, PASS a 12 MHz.

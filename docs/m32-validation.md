@@ -30,6 +30,22 @@ El camino que despierta añade 8 ciclos (0,67 us) frente a polling para ese est�
 
 Primera síntesis de la extensión, promoción por defecto ([CI #28](https://github.com/Dekeitt/nexo8/actions/runs/52927297028)): 1028/5280 LC, 17/30 EBR, 1/4 SPRAM, 8/8 buffers globales, Fmax final estimada 19,92 MHz a objetivo 12 MHz. Frente a M3 anterior, +93 LC para toda la extensión; comparar con cautela al cambiar netlist, firmware y ruta. La saturación de buffers globales limita futuras ampliaciones. El intento `--no-promote-ce` en CI #30 falló porque la versión nextpnr 0.9-3 no reconoce esa opción. Se implementó buffer explícito de reloj y `--no-promote-globals` para repetir la colocación sin promoción automática de otras señales.
 
+## Mapeo final con reloj explícito
+
+Commit `1269372ea8ba298bf90c3d138767057a263a3c84`, [CI #32](https://github.com/Dekeitt/nexo8/actions/runs/52927894083). El wrapper de iCEBreaker instancia un SB_GB solo para el reloj de placa; `--no-promote-globals` evita promoción automática de otras señales. Mismo objetivo de 12 MHz y seed 1, con nextpnr 0.9-3:
+
+| Recurso | Promoción automática (CI #28) | Reloj explícito (CI #32) |
+|---|---:|---:|
+| Celdas lógicas | 1028 | 1049 de 5280 |
+| EBR | 17 | 17 de 30 |
+| SPRAM | 1 | 1 de 4 |
+| Buffers globales | 8 | **1 de 8** |
+| Fmax final estimada | 19,92 MHz | 19,31 MHz (PASS a 12 MHz) |
+
+Se liberan siete buffers globales a costa de 21 LC adicionales y una caída estimada de Fmax del 3,06% vs promoción automática. No atribuir la diferencia a la CPU: cambia el mapeo de señales. El reloj global sigue a la frecuencia de placa de 12 MHz, sin clock gating, y el modelo SB_GB de testbench es funcional, sin skew real. No se presupone que los siete buffers libres basten para cualquier GPU.
+
+Artefacto [bitstream de NexoOS 0.2 con reloj explícito](https://github.com/Dekeitt/nexo8/actions/runs/52927894083/artifacts/18313989182) y [boot legacy](https://github.com/Dekeitt/nexo8/actions/runs/52927894083/artifacts/18314137059). Se generaron por separado; validación física pendiente.
+
 ## Alcance
 
 IRQ no anidadas, WFE quiescente sin clock gating, bucle de eventos de demostración. Pendientes: scheduler general de NexoOS, almacenamiento persistente, programación y consumo físico, y evaluación de prefetch/pipeline con las ROM reales.
