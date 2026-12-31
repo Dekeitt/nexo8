@@ -2,7 +2,7 @@
 
 **Un computador de 8 bits, diseñado desde las puertas lógicas hasta el sistema operativo.**
 
-Nexo8 es un laboratorio de codesarrollo de arquitectura, hardware y software. Nos inspira el enfoque de integración vertical de los SoC modernos y la construcción por capas de Nand2Tetris; la ISA, el sistema y los diseños serán originales.
+Nexo8 es un laboratorio de codesarrollo de arquitectura, hardware y software. Nos inspira el enfoque de integración vertical de los SoC modernos y la construcción por capas; la ISA, el sistema y los diseños serán originales.
 
 ## Objetivo
 
