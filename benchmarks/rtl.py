@@ -105,9 +105,11 @@ def area(machines, pool):
         print(f"{name:22} {row[0].result():13} {row[1].result():11} {row[2].result():9}")
 
 
-def timing(tmp, machines, table, pool):
+def timing(tmp, machines, table, pool, old):
     noise = random.Random(8)  # a full ROM, so that synthesis cannot shrink it
     (tmp / "noise.hex").write_text("\n".join(f"{noise.randrange(256):02x}" for _ in range(8192)))
+
+    old_wrappers = {f: old(f) for f in ("rtl/soc/soc.sv", "hardware/icebreaker/top.sv", "hardware/icebreaker/pins.pcf")}
 
     def synthesise(device, machine):
         synth, _, _, top, extra = DEVICES[device]
@@ -115,20 +117,22 @@ def timing(tmp, machines, table, pool):
         # The default ROM path is replaced in a copy: Yosys 0.33 has no string -chparam.
         source.write_text("\n".join((ROOT / f).read_text() for f in
                                     [*machines[machine][0], *machines[machine][1],
-                                     "rtl/soc/soc.sv", *extra])
+                                     *(["rtl/soc/soc.sv", *extra] if machine=="now" else [old_wrappers["rtl/soc/soc.sv"], *(old_wrappers[f] for f in extra)])])
                           .replace("build/boot.hex", str(tmp / "noise.hex")))
         run("yosys", "-q", "-p", f"read_verilog -sv {source}; {synth} -top {top} -json {out}")
         return out
 
-    def place(device, netlist, seed):
+    def place(device, netlist, seed, machine):
         _, command, cell, _, _ = DEVICES[device]
+        if machine != "now" and "--pcf" in command:
+            command = [str(old_wrappers[f]) if f == "hardware/icebreaker/pins.pcf" else f for f in command]
         log = run(*command, "--json", netlist, "--seed", seed, "--timing-allow-fail")
         return (float(re.findall(r"Max frequency for clock .*?: ([\d.]+) MHz", log)[-1]),
                 int(re.search(rf"(?:{cell}):\s+(\d+)/", log).group(1)))
 
     for device in DEVICES:
         netlists = {m: pool.submit(synthesise, device, m) for m in machines}
-        jobs = {m: [pool.submit(place, device, netlists[m].result(), s)
+        jobs = {m: [pool.submit(place, device, netlists[m].result(), s, m)
                     for s in range(1, SEEDS + 1)] for m in machines}
         print(f"\n{device}: whole SoC, {SEEDS} placement seeds (tool estimate)")
         print(f"{'machine':10} {'cells':>6} {'MHz median (range)':>22} "
@@ -163,7 +167,7 @@ def main():
         table = cycles(tmp, machines, pool)
         area(machines, pool)
         if args.timing:
-            timing(tmp, machines, table, pool)
+            timing(tmp, machines, table, pool, old)
 
 
 if __name__ == "__main__":

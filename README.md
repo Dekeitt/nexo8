@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**ISA v0.2 experimental / M3** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.2](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). Almacenamiento, scheduler general y programación/medición en placa física pendientes.
+**ISA v0.2 experimental / M3.3** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.3](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). [M3.3](docs/m33-storage.md) añade despacho cooperativo, controlador SPI FRAM y almacén persistente de dos archivos. Scheduler general, GPU/DMA y pruebas físicas pendientes.
 
 ## Prueba rápida
 
@@ -39,7 +39,7 @@ python3 tools/assemble.py os/nexoos.asm -o build/nexoos.bin
 python3 -m emulator.nexo8_os build/nexoos.bin
 ```
 
-Escribir `help`, `info`, `mem`, `time` o `halt`. Ver [protocolos y ABI](os/README.md).
+Escribir `help`, `info`, `mem`, `time`, `jobs`, `save 0 hola`, `cat 0`, `ls` o `halt`. Añadir `--disk build/disk.bin` para persistencia entre sesiones del emulador. Ver [protocolos y ABI](os/README.md).
 
 ### Validación y compilación FPGA
 
@@ -60,7 +60,7 @@ flowchart TD
     CPU[CPU Nexo8: ALU 8 bits, PC/SP 16 bits] --> BUS[Interconexión de 8 bits]
     BUS --> ROM[ROM de arranque]
     BUS --> RAM[SRAM compartida]
-    BUS --> IO[UART, temporizador, E/S]
+    BUS --> IO[UART, temporizador, SPI FRAM]
     BUS -. futuro .-> DMA[DMA y motor gráfico 2D]
     DMA -. futuro .-> VIDEO[Salida de vídeo]
     ROM --> OS[Firmware / NexoOS]
@@ -82,4 +82,4 @@ flowchart TD
 
 ## Licencia y decisiones
 
-Repositorio público. Las licencias de software y hardware quedan pendientes de aprobación del propietario; la ficha pública no implica permiso general de redistribución. Las propuestas iniciales son reversibles mediante RFC y resultados de pruebas.
+Repositorio privado. Las licencias de software y hardware quedan pendientes de aprobación del propietario; no se concede permiso general de redistribución. Las propuestas iniciales son reversibles mediante RFC y resultados de pruebas.

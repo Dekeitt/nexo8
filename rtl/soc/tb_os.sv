@@ -7,9 +7,12 @@ module tb_os #(
     logic clk=0,rst=1,rx=1;
     wire tx,busy,init_done,halted,faulted,retire_valid;
     wire [2:0] fault_code;
+    wire cs,sck,mosi,miso;
+    tb_fram_model media(.cs_n(cs),.sck(sck),.mosi(mosi),.miso(miso));
     logic [7:0] app [0:APP_LEN-1];
     logic [7:0] received,last_byte;
     logic [55:0] tail=0;
+    integer job0_calls=0,job1_calls=0,job0_before,job1_before;
     integer rx_count=0,prompt_count=0,ready_count=0,cycles=0,retired=0;
     integer boot_cycles=0,boot_retired=0,i,old,old_prompt;
     integer idle_cycles=0,idle_sleep=0,idle_retired=0,idle_bus=0,wake_start=-1,wake_latency=-1;
@@ -18,10 +21,15 @@ module tb_os #(
     always #(T/2) clk=~clk;
     nexo8_soc #(.ROM_FILE(ROM_FILE),.USE_SPRAM(USE_SPRAM)) dut(
         .clk(clk),.rst(rst),.uart_rx(rx),.uart_tx(tx),.uart_busy(busy),.init_done(init_done),
-        .halted(halted),.faulted(faulted),.fault_code(fault_code),.retire_valid(retire_valid));
+        .halted(halted),.faulted(faulted),.fault_code(fault_code),.retire_valid(retire_valid),
+        .fram_cs_n(cs),.fram_sck(sck),.fram_mosi(mosi),.fram_miso(miso));
     always @(posedge clk) begin
         if(!rst) cycles=cycles+1;
         if(retire_valid) retired=retired+1;
+        if(dut.bus_valid && dut.bus_ready && dut.bus_write) begin
+            if(dut.bus_addr==16'h2025) job0_calls=job0_calls+1;
+            if(dut.bus_addr==16'h2026) job1_calls=job1_calls+1;
+        end
         if(init_done && dut.cpu.sp < minsp) minsp=dut.cpu.sp;
         if(faulted) $fatal(1,"OS fault %d",fault_code);
         if(dut.sleeping && dut.bus_valid) $fatal(1,"sleeping CPU drove bus");
@@ -95,7 +103,22 @@ module tb_os #(
         old=ready_count; old_prompt=prompt_count; send_text("load"); send_byte(13); wait(ready_count>old); send_byte(0); wait(prompt_count>old_prompt);
         old=ready_count; old_prompt=prompt_count; send_text("load"); send_byte(13); wait(ready_count>old);
         send_echo(APP_LEN); for(i=0;i<APP_LEN;i=i+1) send_echo(app[i]); wait(prompt_count>old_prompt);
-        command("run",0); send_text("halt"); send_byte(13); wait(halted && !busy);
+        command("run",0);
+        command("ls",0); command("save 0 persistent",0); command("save 1 cfg",0);
+        command("cat 0",0); command("cat 1",0); command("ls",0);
+        command("del 0",0); command("cat 0",0); command("ls",0);
+        if(media.writes!= (15+8+5)) $fatal(1,"unexpected storage writes: %0d",media.writes);
+        command("jobs 3",0);
+        job0_before=job0_calls; job1_before=job1_calls;
+        repeat(36000) @(negedge clk);
+        if(job0_calls-job0_before<2 || job1_calls-job1_before<2 ||
+           (job0_calls-job0_before)-(job1_calls-job1_before)>1 ||
+           (job1_calls-job1_before)-(job0_calls-job0_before)>1) $fatal(1,"scheduler missed timer/fairness");
+        command("jobs 0",0);
+        job0_before=job0_calls; job1_before=job1_calls;
+        repeat(12000) @(negedge clk);
+        if(job0_calls!=job0_before || job1_calls!=job1_before) $fatal(1,"disabled scheduler woke");
+        send_text("halt"); send_byte(13); wait(halted && !busy);
         #1;
         if(dut.cpu.sp!==16'h4000 || minsp<16'h3f00 || faulted) $fatal(1,"stack/fault invariant");
         $display("DONE %0d %0d %0d %0d %0d %0d",boot_cycles,boot_retired,cycles,retired,16'h4000-minsp,rx_count);
