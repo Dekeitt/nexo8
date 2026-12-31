@@ -14,7 +14,7 @@
 
 ## Decisiones abiertas
 
-- Congelar ISA después de evaluar el código real de NexoOS. Con AtomOS H01 se añadió operar A con memoria ([v0.2](memory-alu.md)); la siguiente candidata es una dirección corta.
+- Congelar ISA después de evaluar el código real de NexoOS. Con AtomOS H01 se añadió operar A con memoria ([v0.2](memory-alu.md)); con NexoOS, [direcciones y saltos cortos](short-forms.md) (v0.3). Falta medirla con aplicaciones.
 - Objetivo provisional iCEBreaker UP5K a 12,56 MHz, con vídeo DVI de 12 bits; confirmar placa física, presupuesto energético y memoria futura.
 - Licencias de software y hardware (evaluar MIT/Apache-2.0 y CERN-OHL-P-2.0, respectivamente, con el propietario).
 - Evaluar AtomOS sin asumir que una ISA no compatible puede ejecutarlo directamente.

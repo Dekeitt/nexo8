@@ -24,6 +24,12 @@ def screen(cells, scroll):
     return re.sub(r"(?m)^(0[03]):[0-9A-F]{2}:[0-9A-F]{2}$", r"\1:XX:XX", text)
 
 
+def session(app):
+    """What is typed: every command, its errors, and a program loaded and run."""
+    return (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
+              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rls\rsave 0 persistent\rsave 1 cfg\rcat 0\rcat 1\rls\rdel 0\rcat 0\rls\rjobs 3\rjobs 0\rhalt\r")
+
+
 def main():
     source=(ROOT/"os/nexoos.asm").read_text()
     image = assemble(source)
@@ -32,8 +38,7 @@ def main():
     poll=assemble(source.replace("  WFE ","  NOP "))
     assert len(poll)==len(image) and sum(a!=b for a,b in zip(poll,image))==1
     app = assemble((ROOT/"os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)
-    script = (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
-              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rls\rsave 0 persistent\rsave 1 cfg\rcat 0\rcat 1\rls\rdel 0\rcat 0\rls\rjobs 3\rjobs 0\rhalt\r")
+    script = session(app)
     cpu = CPU(MonitorBus(image,script))
     peak = drive(cpu)
     expected = normalize(bytes(cpu.bus.output))

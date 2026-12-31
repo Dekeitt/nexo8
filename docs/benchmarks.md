@@ -28,7 +28,7 @@ Medido ejecutando `python3 benchmarks/run.py` con Python 3.12.16; las tres carga
 
 ## Máquina actual frente a M3
 
-`benchmarks/rtl.py` y `benchmarks/density.py`: [optimización](m1-optimization.md) e [ISA v0.2](memory-alu.md).
+`benchmarks/rtl.py` y `benchmarks/density.py`: [optimización](m1-optimization.md) ISA [v0.2](memory-alu.md) y [v0.3](short-forms.md).
 
 ## Línea base RTL M1
 

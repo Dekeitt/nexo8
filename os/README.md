@@ -1,6 +1,6 @@
 # NexoOS 0.4 — monitor ROM y servicios cooperativos
 
-Sistema mínimo original para la ISA Nexo8 v0.2. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Incluye dos trabajos cooperativos estáticos y almacenamiento de dos archivos. **No** es todavía un SO multitarea general, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
+Sistema mínimo original para la ISA Nexo8 v0.3. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Incluye dos trabajos cooperativos estáticos y almacenamiento de dos archivos. **No** es todavía un SO multitarea general, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
 ## Ejecutar sin FPGA
 
@@ -35,14 +35,14 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (3506 B, 768 de ellos la fuente) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (2739 B, 768 de ellos la fuente) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Libre |
 | 2100–21FF | 256 | Página de aplicación, carga 1–255 bytes |
 | 2200–3EFF | 7424 | Libre |
 | 3F00–3FFF | 256 | Reserva de pila descendente, SP inicial 4000h |
 
-RAM libre fuera de las reservas: 7616 B (92,97%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. De las instrucciones de la ISA v0.2, el monitor utiliza WFE y DI; utiliza también las que [operan A con memoria](../docs/memory-alu.md). Mantiene ABI y páginas existentes.
+RAM libre fuera de las reservas: 7616 B (92,97%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. De las instrucciones que añadió la ISA v0.2, el monitor utiliza WFE y DI; utiliza también las que [operan A con memoria](../docs/memory-alu.md). Mantiene ABI y páginas existentes.
 
 ## ABI v0.1 experimental
 

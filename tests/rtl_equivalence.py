@@ -87,7 +87,7 @@ def reference(rom):
 MEMORY_ALU = ["ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"]
 
 
-def random_program(seed, memory_alu=False):
+def random_program(seed, memory_alu=False, short=False):
     rng = random.Random(seed)
     lines = ["LDX 0", "LDI 0"]
     for _ in range(80):
@@ -98,6 +98,8 @@ def random_program(seed, memory_alu=False):
         if op in ("LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR", "XOR", "CMP"):
             lines.append(f"{op} {rng.randrange(256)}")
         elif op in ("LDA", "STA", "LDAX", "STAX") or op in MEMORY_ALU:
+            if short and op + ".S" in ISA and rng.random() < .7:
+                op += ".S"
             lines.append(f"{op} {rng.randrange(0x2000, 0x2100):#x}")
         elif op == "stack":
             lines.extend(["PUSH", f"LDI {rng.randrange(256)}", "POP"])
@@ -213,6 +215,36 @@ def workloads():
     yield "illegal-2f", b"\x2f", True
     for seed in range(40, 60):
         yield f"random-{seed:02}", assemble(random_program(seed, True)), False
+    # ISA v0.3. Every short data form on both results of each flag.
+    lines = []
+    for op in MEMORY_ALU:
+        for a, b in ((0x5A, 0xA5), (0xA5, 0x5B), (7, 7), (0, 1)):
+            lines += [f"LDI {b}", "STA.S 0x20c3", f"LDI {a}", f"{op}.S 0x20c3", "STA 0x3000",
+                      "LDA.S 0x20c3"]
+    yield "short-data", assemble("\n".join(lines + ["HLT"])), False
+    # The directed program with short jumps, and a jump that is the last byte of a page,
+    # or whose operand is: the page is that of the operand, not of the next opcode.
+    yield "short-directed", assemble(".compact\n" + directed), False
+    for place in range(0xFC, 0x101):
+        rom = bytearray(0x120)
+        rom[0:3] = assemble(f"JMP {place:#x}")
+        for page in (0, 1):
+            rom[page * 256 + 16:page * 256 + 19] = assemble(f"LDI {page + 1}\nHLT")
+        rom[place:place + 2] = assemble(f"JMP.S {(place + 1 & 0x100) + 16:#x}", origin=place, max_size=2)
+        yield f"short-page-{place:x}", bytes(rom), False
+    # Not taken with either flag, taken with either flag, across random data.
+    for op, value in (("JZ", 0), ("JZ", 1), ("JNZ", 0), ("JNZ", 1)):
+        yield f"short-{op}-{value}", assemble(
+            f"LDI {value}\n{op}.S there\nLDI 9\nHLT\nthere: LDI 8\nHLT"), False
+    for op, value in (("JC", 5), ("JC", 6), ("JNC", 5), ("JNC", 6)):
+        yield f"short-{op}-{value}", assemble(
+            f"LDI 5\nCMP {value}\n{op}.S there\nLDI 9\nHLT\nthere: LDI 8\nHLT"), False
+    # A short store that overwrites the instruction after it, already read ahead.
+    yield "short-overwrite", assemble(
+        "LDX 0\nloop: LDAX code\nSTAX 0x2000\nINX\nTXA\nCMP 5\nJNZ loop\n"
+        "JMP 0x2000\ncode: .byte 0x10,1,0x52,0x04,0xff"), False
+    for seed in range(60, 80):
+        yield f"random-{seed:02}", assemble(random_program(seed, True, True)), False
 
 
 def write_rom(path, rom):
@@ -309,6 +341,8 @@ def main():
                 assert cpu.a == 7 and not cpu.z
             if name.startswith("memory-alu-"):
                 assert cpu.a == 5 and not cpu.z and not cpu.c
+            if name.startswith("short-page-"):
+                assert cpu.a == (1 if name < "short-page-ff" and len(name) == 13 else 2), name
             if name == "copy256":
                 assert cpu.bus.ram[256:512] == bytes(range(256))
             if args.reference_only:
@@ -341,9 +375,21 @@ def main():
             return (f"PASS {bench:5} {name:16} wait={wait:2} cycles={cycles:7} "
                     f"retired={retired:6} rd={reads:6} wr={writes:5} stalls={stalls:6}")
 
+        def undefined(opcode):
+            """Stops at once with fault 2, without touching the bus again."""
+            rom_file = tmp / f"undefined-{opcode:02x}.hex"
+            write_rom(rom_file, bytes([opcode]))
+            expected = reference(bytes([opcode]))[0]
+            assert expected[-1].startswith("F 2 "), f"{opcode:02x}"
+            compare(f"undefined {opcode:02x}", expected, simulate(ideal, rom_file, 0, 1)[0])
+
+        illegal = set(range(256)) - {code for code, _ in ISA.values()}
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             for line in pool.map(run, jobs):
                 print(line)
+            if not args.reference_only:
+                list(pool.map(undefined, illegal))
+                print(f"PASS all {len(illegal)} undefined opcodes stop the core")
     assert coverage == set(ISA) - {"WFE", "IRET"}, f"missing opcode coverage: {set(ISA)-coverage}"
     print(f"Opcode retirement coverage: {len(coverage)}/{len(ISA)} (WFE/IRET exercised by event suite)")
     if not args.reference_only:
