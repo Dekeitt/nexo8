@@ -28,6 +28,12 @@ ISA = {
     "CALL": (0x35, 2), "RET": (0x36, 0), "PUSH": (0x37, 0),
     "POP": (0x38, 0),
 }
+# Short forms: opcode + 0x40 and only the low byte of the address. The high one is
+# that of the data page or, in a jump, that of the operand's own address.
+DATA_PAGE = 0x20
+JUMPS = ("JMP", "JZ", "JNZ", "JC", "JNC")
+ISA |= {name + ".S": (ISA[name][0] | 0x40, 1) for name in (
+    "LDA", "STA", "ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM", *JUMPS)}
 DECODE = {opcode: (name, width) for name, (opcode, width) in ISA.items()}
 
 
@@ -140,8 +146,12 @@ class CPU:
         if opcode not in DECODE:
             raise Fault(f"invalid opcode {opcode:02x} at {origin:04x}")
         op, width = DECODE[opcode]
+        operand_page = self.pc >> 8
         arg = sum(self.fetch() << (8 * i) for i in range(width))
 
+        if op.endswith(".S"):
+            op, opcode = op[:-2], opcode & ~0x40
+            arg |= (operand_page if op in JUMPS else DATA_PAGE) << 8
         if 0x28 <= opcode <= 0x2E:
             op, arg = op[:-1], self.bus.read(arg)
 

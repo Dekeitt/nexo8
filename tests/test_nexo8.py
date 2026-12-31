@@ -161,5 +161,36 @@ class AtomTests(unittest.TestCase):
         self.assertIn(b"\r\n1\r\n", self.boot(torn, b"r").bus.output)
 
 
+class CompactTests(unittest.TestCase):
+    def test_only_what_is_in_reach_is_shortened(self):
+        self.assertEqual(assemble(".compact\nLDA 0x20ff\nSTA 0x2100\nLDAX 0x2000\nCALL 0\nJMP 1"),
+                         bytes([0x51, 0xFF, 0x12, 0, 0x21, 0x15, 0, 0x20, 0x35, 0, 0, 0x70, 1]))
+        self.assertEqual(assemble("LDA 0x20ff\n.compact\nLDA 0x20ff"), bytes([0x11, 0xFF, 0x20, 0x51, 0xFF]))
+
+    def test_page_of_a_jump_is_that_of_its_operand(self):
+        for origin, short in ((0x10FD, True), (0x10FE, True), (0x10FF, False)):
+            code = assemble(".compact\nJMP 0x1000", origin=origin)
+            self.assertEqual(code, b"\x70\x00" if short else b"\x30\x00\x10", hex(origin))
+        with self.assertRaisesRegex(ValueError, "line 1: .* out of the page"):
+            assemble("JMP.S 0x1000", origin=0x10FF)
+        with self.assertRaisesRegex(ValueError, "line 1: .* out of the page"):
+            assemble("LDA.S 0x2100")
+
+    def test_labels_move_with_the_code_they_follow(self):
+        # Shortening pulls the target back; lengthening one jump can push another away.
+        for size in range(230, 262):
+            source = ".compact\nstart: JMP end\nJZ end\n" + "NOP\n" * size + "end: JMP start\nHLT"
+            for extra in range(3):
+                cpu = CPU(Bus(assemble("NOP\n" * extra + source.replace("end: JMP start", "end: LDI 7"))))
+                cpu.run()
+                self.assertEqual(cpu.a, 7)
+
+    def test_expressions_and_words(self):
+        self.assertEqual(assemble("a: .byte 1,2\nb: .word a + 1, b, 0x1234\nLDX b - a"),
+                         bytes([1, 2, 1, 0, 2, 0, 0x34, 0x12, 0x13, 2]))
+        with self.assertRaisesRegex(ValueError, "line 2: unknown label nowhere"):
+            assemble(".compact\nJMP nowhere")
+
+
 if __name__ == "__main__":
     unittest.main()

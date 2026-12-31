@@ -2,10 +2,11 @@
 
     python3 benchmarks/rtl.py            cycles and area (Icarus, Yosys)
     python3 benchmarks/rtl.py --timing   adds nextpnr estimates (about a minute)
-    python3 benchmarks/rtl.py --baseline REF   compares with another commit
+    python3 benchmarks/rtl.py --baseline b520125 --timing   only ISA v0.3 (several minutes)
 
 The baseline is read from Git, so a full clone is needed. It lacks the
-A-with-memory instructions: it runs the v0.1 translation of Atom, and the current machine runs both. Timing figures come
+instructions of ISA v0.2 and v0.3: it runs the v0.1 translation of Atom, and the current
+machine runs the three versions. Timing figures come
 from the place-and-route tool's model; nothing has been measured on a board.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -23,12 +24,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import rtl_equivalence as rtl
-from benchmarks.v01 import lower
+from benchmarks.v01 import lower, v02
 from tools.assemble import assemble
 
 BASELINE = "9367631"  # M3.2: the M1 core with events on its SoC, last version before this one
 CORE = ("rtl/alu.sv", "rtl/cpu.sv")
-PROGRAMS = ("boot", "arithmetic256", "copy256", "atom-v01", "atom")
+PROGRAMS = ("boot", "arithmetic256", "copy256", "atom-v01", "atom-v02", "atom")
 SEEDS = 9
 # device: synthesis, place and route, cell counter, SPRAM, top, extra sources
 DEVICES = {
@@ -53,6 +54,7 @@ def run(*command):
 def cycles(tmp, machines, pool):
     programs = {n: rom for n, rom, _ in rtl.workloads() if n in PROGRAMS}
     programs["atom-v01"] = assemble(lower((ROOT / "firmware/atom.asm").read_text())[0])
+    programs["atom-v02"] = assemble(v02((ROOT / "firmware/atom.asm").read_text()))
     # Written once: simulations of every machine read these files concurrently.
     for name, rom in programs.items():
         rtl.write_rom(tmp / f"{name}.hex", rom)
@@ -68,15 +70,20 @@ def cycles(tmp, machines, pool):
         rtl.compare(f"{bench}/{machine}/{name}", rtl.reference(programs[name])[0], events)
         return stats[0]
 
+    def runs(core, name):
+        """Whether the core has the instructions of the program."""
+        needed = {"atom-v02": "8'h28", "atom": "8'h70"}.get(name, "")
+        return needed in (ROOT / core[1]).read_text()
+
     columns = [("ideal", "baseline"), ("ideal", "now")] + [("soc", m) for m in machines]
     jobs = {(b, m, p): pool.submit(simulate, b, m, p) for b, m in columns for p in PROGRAMS
-            if p != "atom" or m in ("core", "now")}
+            if runs(machines[m][0], p)}
     table = {key: job.result() for key, job in jobs.items()}
     print("Cycles. ideal = memory without latency, soc = real memories, UART waits excluded")
     print(f"{'program':15}" + "".join(f"{b + ' ' + m:>15}" for b, m in columns))
     for name in PROGRAMS:
         print(f"{name:15}" + "".join(
-            f"{table.get((b, m, name), 'needs v0.2'):>15}" for b, m in columns))
+            f"{table.get((b, m, name), 'newer ISA'):>15}" for b, m in columns))
     return table
 
 
@@ -115,9 +122,12 @@ def timing(tmp, machines, table, pool, old):
         synth, _, _, top, extra = DEVICES[device]
         out, source = tmp / f"{top}-{machine}.json", tmp / f"{top}-{machine}.sv"
         # The default ROM path is replaced in a copy: Yosys 0.33 has no string -chparam.
-        source.write_text("\n".join((ROOT / f).read_text() for f in
-                                    [*machines[machine][0], *machines[machine][1],
-                                     *(["rtl/gpu/vram.sv", "rtl/gpu/gpu.sv", "rtl/soc/soc.sv", *extra] if machine=="now" else [old_wrappers["rtl/soc/soc.sv"], *(old_wrappers[f] for f in extra)])])
+        soc = machines[machine][1]
+        gpu = "gpu_valid" in (ROOT / soc[-1]).read_text()  # its files are always the current ones
+        wrappers = ["rtl/soc/soc.sv", *extra]
+        files = [*machines[machine][0], *soc, *["rtl/gpu/vram.sv", "rtl/gpu/gpu.sv"] * gpu,
+                 *(wrappers if machine == "now" else [old_wrappers[f] for f in wrappers])]
+        source.write_text("\n".join((ROOT / f).read_text() for f in files)
                           .replace("build/boot.hex", str(tmp / "noise.hex")))
         run("yosys", "-q", "-p", f"read_verilog -sv {source}; {synth} -top {top} -json {out}")
         return out
@@ -164,6 +174,8 @@ def main():
         core, soc = [old(n) for n in CORE], [old(n) for n in rtl.SOC]
         machines = {"baseline": (core, soc), "adder": ([CORE[0], core[1]], soc),
                     "core": (CORE, soc), "now": (CORE, rtl.SOC)}
+        if args.baseline != BASELINE:  # the steps in between belong to that baseline
+            del machines["adder"], machines["core"]
         table = cycles(tmp, machines, pool)
         area(machines, pool)
         if args.timing:

@@ -4,7 +4,7 @@ Describe el núcleo actual. Cifras y decisiones respecto a M1: [optimización](m
 
 ## Datapath y control
 
-El núcleo SystemVerilog implementa los 38 opcodes de la [ISA v0.2](isa.md). A/X son de 8 bits, PC/SP de 16 bits, Z/C de 1 bit; ALU combinacional de 8 bits con un único sumador, compartido por la aritmética, INX y el byte bajo de la dirección indexada. La ALU opera solo con registros. La dirección de la siguiente transacción se calcula al aceptar la actual y se guarda en un registro.
+El núcleo SystemVerilog implementa los 52 opcodes de la [ISA v0.3](isa.md). A/X son de 8 bits, PC/SP de 16 bits, Z/C de 1 bit; ALU combinacional de 8 bits con un único sumador, compartido por la aritmética, INX y el byte bajo de la dirección indexada. La ALU opera solo con registros. La dirección de la siguiente transacción se calcula al aceptar la actual y se guarda en un registro. En una forma corta se forma juntando dos bytes, sin sumar, porque el segundo acaba de salir de la memoria.
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ retire_valid dura un ciclo tras aceptarse el último byte de cada instrucción, 
 
 ## Latencias de referencia (sin wait states)
 
-Un ciclo por transacción de bus, más uno en IRET: NOP/INX/HLT/WFE/EI/DI=1, LDI/ADD=2, JMP/JZ=3 (tomado o no), LDA/STA/ADDM=4, PUSH/POP=2, CALL=5, RET=3, IRET=2; entrar en una IRQ añade 1. No representan tiempos físicos ni Fmax.
+Un ciclo por transacción de bus, más uno en IRET: NOP/INX/HLT/WFE/EI/DI=1, LDI/ADD=2, JMP/JZ=3 (tomado o no), LDA/STA/ADDM=4, sus [formas cortas](short-forms.md) uno menos, PUSH/POP=2, CALL=5, RET=3, IRET=2; entrar en una IRQ añade 1. No representan tiempos físicos ni Fmax.
 
 En el [SoC](soc-m2.md) se añade un ciclo a cada lectura que no siga a la anterior en su memoria: el destino de un salto o retorno, un dato no consecutivo, y el primer fetch tras acceder a un dato de la misma memoria que el código. Escrituras y fetch secuencial no esperan.
 
@@ -65,7 +65,7 @@ Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (i
 
 ## Verificación
 
-`tests/rtl_equivalence.py`: genera binarios y una traza independiente del modelo Python, ejecuta la misma ROM en el testbench con esperas pseudoaleatorias, compara en orden cada lectura, escritura, error, instrucción retirada, registros/flags/PC/SP y contadores. Cobertura funcional por retiro de 36 de los 38 opcodes (WFE e IRET tienen pruebas propias), no equivalencia formal exhaustiva. Casos: saltos tomados/no tomados, overflow y underflow de pila, llamadas anidadas, aritmética en límite, código en RAM, MMIO, direcciones inválidas, programas aleatorios con semilla fija. Además, test de reset durante escritura detenida y desde HALT, y banco exhaustivo de ALU (786.432 combinaciones).
+`tests/rtl_equivalence.py`: genera binarios y una traza independiente del modelo Python, ejecuta la misma ROM en el testbench con esperas pseudoaleatorias, compara en orden cada lectura, escritura, error, instrucción retirada, registros/flags/PC/SP y contadores. Cobertura funcional por retiro de 50 de los 52 opcodes (WFE e IRET tienen pruebas propias), no equivalencia formal exhaustiva. Casos: saltos tomados/no tomados, overflow y underflow de pila, llamadas anidadas, aritmética en límite, código en RAM, MMIO, direcciones inválidas, los 204 opcodes no definidos, programas aleatorios con semilla fija. Además, test de reset durante escritura detenida y desde HALT, y banco exhaustivo de ALU (786.432 combinaciones).
 
 `tests/formal.sh` demuestra por inducción los invariantes de pila, dirección, handshake e interrupción, y la equivalencia de la ALU con la de M1. Las mismas trazas se comparan también con la CPU en el bus del SoC.
 

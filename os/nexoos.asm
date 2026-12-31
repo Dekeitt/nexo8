@@ -7,9 +7,11 @@
   JMP unexpected_irq ; 000f: ROM IRQ vector (monitor runs with IE=0)
   JMP schedule    ; 0012: cooperative yield; preserves X, clobbers A/flags
   JMP cls         ; 0015: restore the text screen and clear it; clobbers A/X/flags
+.compact           ; the vectors above are 3 bytes each, the rest may take short forms
 boot:
   CALL cls
-  CALL banner
+  LDX banner - text1
+  CALL print1
 prompt:
   DI
   LDI 0
@@ -22,7 +24,8 @@ prompt_rx:
   LDI 1
 prompt_mask:
   STA 0xff06     ; RX always wakes; timer only with enabled jobs
-  CALL prompt_text
+  LDX prompt_text - text1
+  CALL print1
   LDX 0
   LDI 0
   STA 0x2020     ; line overflow flag
@@ -82,146 +85,143 @@ line_end:
   JZ prompt
   JMP dispatch
 too_long:
-  CALL err_long
+  LDX err_long - text0
+  CALL print0
   JMP prompt
 rx_error:
   LDI 3              ; clear sticky RX errors and flush FIFO
   STA 0xff03
-  CALL err_rx
+  LDX err_rx - text0
+  CALL print0
   JMP prompt
 
-; Exact-length command dispatch.
+; Find the line in the command table and jump to its handler.
+; Entry: line length (255 = any), first characters, 0, handler address.
 dispatch:
-check_help:
   TXA
-  CMP 4
-  JNZ next_help
-  LDA 0x2000
-  CMP 104
-  JNZ next_help
-  LDA 0x2001
-  CMP 101
-  JNZ next_help
-  LDA 0x2002
-  CMP 108
-  JNZ next_help
-  LDA 0x2003
-  CMP 112
-  JNZ next_help
-  JMP do_help
-next_help:
-check_info:
+  STA length
+  LDX 0
+entry:
+  LDI 0
+  STA line_at
+  LDAX commands
+  JZ bad_command
+  CMPM length
+  JZ entry_next
+  CMP 255
+  JNZ entry_skip
+entry_next:
+  INX
+  LDAX commands
+  JZ entry_found
+  STA wanted
   TXA
-  CMP 4
-  JNZ next_info
-  LDA 0x2000
-  CMP 105
-  JNZ next_info
-  LDA 0x2001
-  CMP 110
-  JNZ next_info
-  LDA 0x2002
-  CMP 102
-  JNZ next_info
-  LDA 0x2003
-  CMP 111
-  JNZ next_info
-  JMP do_info
-next_info:
-check_mem:
+  STA table_at
+  LDA line_at
+  TAX
+  LDAX 0x2000
+  INX
+  CMPM wanted
+  JNZ entry_differs
   TXA
-  CMP 3
-  JNZ next_mem
-  LDA 0x2000
-  CMP 109
-  JNZ next_mem
-  LDA 0x2001
-  CMP 101
-  JNZ next_mem
-  LDA 0x2002
-  CMP 109
-  JNZ next_mem
-  JMP do_mem
-next_mem:
-check_time:
-  TXA
-  CMP 4
-  JNZ next_time
-  LDA 0x2000
-  CMP 116
-  JNZ next_time
-  LDA 0x2001
-  CMP 105
-  JNZ next_time
-  LDA 0x2002
-  CMP 109
-  JNZ next_time
-  LDA 0x2003
-  CMP 101
-  JNZ next_time
-  JMP do_time
-next_time:
-check_load:
-  TXA
-  CMP 4
-  JNZ next_load
-  LDA 0x2000
-  CMP 108
-  JNZ next_load
-  LDA 0x2001
-  CMP 111
-  JNZ next_load
-  LDA 0x2002
-  CMP 97
-  JNZ next_load
-  LDA 0x2003
-  CMP 100
-  JNZ next_load
-  JMP do_load
-next_load:
-check_run:
-  TXA
-  CMP 3
-  JNZ next_run
-  LDA 0x2000
-  CMP 114
-  JNZ next_run
-  LDA 0x2001
-  CMP 117
-  JNZ next_run
-  LDA 0x2002
-  CMP 110
-  JNZ next_run
-  JMP do_run
-next_run:
-check_halt:
-  TXA
-  CMP 4
-  JNZ next_halt
-  LDA 0x2000
-  CMP 104
-  JNZ next_halt
-  LDA 0x2001
-  CMP 97
-  JNZ next_halt
-  LDA 0x2002
-  CMP 108
-  JNZ next_halt
-  LDA 0x2003
-  CMP 116
-  JNZ next_halt
-  JMP do_halt
-next_halt:
-  JMP extended_dispatch
+  STA line_at
+  LDA table_at
+  TAX
+  JMP entry_next
+entry_differs:
+  LDA table_at
+  TAX
+entry_skip:
+  INX
+  LDAX commands
+  JNZ entry_skip
+  INX
+  INX
+  INX
+  JMP entry
+entry_found:         ; a computed jump: RET to the address in the table
+  LDAX commands + 2
+  PUSH
+  LDAX commands + 1
+  PUSH
+  RET
+commands:
+  .byte 4
+  .ascii "help"
+  .byte 0
+  .word do_help
+  .byte 4
+  .ascii "info"
+  .byte 0
+  .word do_info
+  .byte 3
+  .ascii "mem"
+  .byte 0
+  .word do_mem
+  .byte 4
+  .ascii "time"
+  .byte 0
+  .word do_time
+  .byte 4
+  .ascii "load"
+  .byte 0
+  .word do_load
+  .byte 3
+  .ascii "run"
+  .byte 0
+  .word do_run
+  .byte 4
+  .ascii "halt"
+  .byte 0
+  .word do_halt
+  .byte 4
+  .ascii "jobs"
+  .byte 0
+  .word jobs_show
+  .byte 6
+  .ascii "jobs "
+  .byte 0
+  .word jobs_set
+  .byte 255
+  .ascii "save "
+  .byte 0
+  .word save_parse
+  .byte 5
+  .ascii "cat "
+  .byte 0
+  .word cat_parse
+  .byte 5
+  .ascii "del "
+  .byte 0
+  .word del_parse
+  .byte 2
+  .ascii "ls"
+  .byte 0
+  .word fs_ls
+  .byte 3
+  .ascii "cls"
+  .byte 0
+  .word do_cls
+  .byte 0
 
+do_cls:
+  CALL cls
+  JMP prompt
+bad_command:
+  LDX err_cmd - text1
+  CALL print1
+  JMP prompt
 do_help:
-  CALL help_text
+  LDX help_text - text0
+  CALL print0
   JMP prompt
 do_info:
-  CALL info_text
+  LDX info_text - text0
+  CALL print0
   JMP prompt
 do_mem:
-  CALL mem_text
+  LDX mem_text - text0
+  CALL print0
   JMP prompt
 do_time:
   CALL ticklo
@@ -230,12 +230,14 @@ do_time:
   CALL hexbyte
   LDA 0x2022
   CALL hexbyte
-  CALL ms_text
+  LDX ms_text - text0
+  CALL print0
   JMP prompt
 do_load:
   LDI 0
   STA 0x2023          ; invalidate previous application
-  CALL ready_text
+  LDX ready_text - text1
+  CALL print1
   CALL getc
   JNC rx_error
   CMP 0
@@ -256,10 +258,12 @@ load_loop:
   JNZ load_loop
   LDI 1
   STA 0x2023
-  CALL loaded_text
+  LDX loaded_text - text1
+  CALL print1
   JMP prompt
 bad_load:
-  CALL err_load
+  LDX err_load - text1
+  CALL print1
   JMP prompt
 do_run:
   LDA 0x2023
@@ -267,10 +271,12 @@ do_run:
   CALL 0x2100         ; trusted program, must RET
   JMP prompt
 no_app:
-  CALL err_app
+  LDX err_app - text1
+  CALL print1
   JMP prompt
 do_halt:
-  CALL halt_text
+  LDX halt_text - text1
+  CALL print1
   HLT
 
 ; Serial port and screen. Preserves A and X.
@@ -466,200 +472,73 @@ hex_hi_done:
 digits:
   .ascii "0123456789ABCDEF"
 
-banner:
-  LDX 0
-banner_loop:
-  LDAX banner_data
-  JZ banner_done
+; Messages, printed by offset. X only reaches 256 bytes, hence two tables.
+print0_loop:
   CALL putc
   INX
-  JMP banner_loop
-banner_done:
+print0:
+  LDAX text0
+  JNZ print0_loop
   RET
-banner_data:
-  .ascii "NexoOS 0.4\r\n"
-  .byte 0
-
-prompt_text:
-  LDX 0
-prompt_text_loop:
-  LDAX prompt_text_data
-  JZ prompt_text_done
+print1_loop:
   CALL putc
   INX
-  JMP prompt_text_loop
-prompt_text_done:
+print1:
+  LDAX text1
+  JNZ print1_loop
   RET
-prompt_text_data:
-  .ascii "nexo> "
-  .byte 0
-
+text0:
 help_text:
-  LDX 0
-help_text_loop:
-  LDAX help_text_data
-  JZ help_text_done
-  CALL putc
-  INX
-  JMP help_text_loop
-help_text_done:
-  RET
-help_text_data:
   .ascii "help info mem time load run halt\r\njobs [0-3] | save 0/1 text | cat 0/1\r\ndel 0/1 | ls | cls\r\n"
   .byte 0
-
 info_text:
-  LDX 0
-info_text_loop:
-  LDAX info_text_data
-  JZ info_text_done
-  CALL putc
-  INX
-  JMP info_text_loop
-info_text_done:
-  RET
-info_text_data:
   .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\nVIDEO 32KiB\r\n"
   .byte 0
-
 mem_text:
-  LDX 0
-mem_text_loop:
-  LDAX mem_text_data
-  JZ mem_text_done
-  CALL putc
-  INX
-  JMP mem_text_loop
-mem_text_done:
-  RET
-mem_text_data:
   .ascii "SYS 64B APP 256B STACK 256B FREE 7616B\r\n"
   .byte 0
-
 ms_text:
-  LDX 0
-ms_text_loop:
-  LDAX ms_text_data
-  JZ ms_text_done
-  CALL putc
-  INX
-  JMP ms_text_loop
-ms_text_done:
-  RET
-ms_text_data:
   .ascii " ms (hex, mod 65536)\r\n"
   .byte 0
-
-ready_text:
-  LDX 0
-ready_text_loop:
-  LDAX ready_text_data
-  JZ ready_text_done
-  CALL putc
-  INX
-  JMP ready_text_loop
-ready_text_done:
-  RET
-ready_text_data:
-  .ascii "READY\r\n"
-  .byte 0
-
-loaded_text:
-  LDX 0
-loaded_text_loop:
-  LDAX loaded_text_data
-  JZ loaded_text_done
-  CALL putc
-  INX
-  JMP loaded_text_loop
-loaded_text_done:
-  RET
-loaded_text_data:
-  .ascii "\r\nLOADED\r\n"
-  .byte 0
-
-halt_text:
-  LDX 0
-halt_text_loop:
-  LDAX halt_text_data
-  JZ halt_text_done
-  CALL putc
-  INX
-  JMP halt_text_loop
-halt_text_done:
-  RET
-halt_text_data:
-  .ascii "HALT\r\n"
-  .byte 0
-
 err_long:
-  LDX 0
-err_long_loop:
-  LDAX err_long_data
-  JZ err_long_done
-  CALL putc
-  INX
-  JMP err_long_loop
-err_long_done:
-  RET
-err_long_data:
   .ascii "ERR line too long\r\n"
   .byte 0
-
 err_rx:
-  LDX 0
-err_rx_loop:
-  LDAX err_rx_data
-  JZ err_rx_done
-  CALL putc
-  INX
-  JMP err_rx_loop
-err_rx_done:
-  RET
-err_rx_data:
   .ascii "ERR RX; retry\r\n"
   .byte 0
-
+missing_text:
+  .ascii "ERR empty\r\n"
+  .byte 0
+text1:
 err_cmd:
-  LDX 0
-err_cmd_loop:
-  LDAX err_cmd_data
-  JZ err_cmd_done
-  CALL putc
-  INX
-  JMP err_cmd_loop
-err_cmd_done:
-  RET
-err_cmd_data:
   .ascii "ERR command\r\n"
   .byte 0
-
+storage_error:
+  .ascii "ERR storage\r\n"
+  .byte 0
+banner:
+  .ascii "NexoOS 0.4\r\n"
+  .byte 0
 err_load:
-  LDX 0
-err_load_loop:
-  LDAX err_load_data
-  JZ err_load_done
-  CALL putc
-  INX
-  JMP err_load_loop
-err_load_done:
-  RET
-err_load_data:
   .ascii "ERR length\r\n"
   .byte 0
-
 err_app:
-  LDX 0
-err_app_loop:
-  LDAX err_app_data
-  JZ err_app_done
-  CALL putc
-  INX
-  JMP err_app_loop
-err_app_done:
-  RET
-err_app_data:
   .ascii "ERR no app\r\n"
+  .byte 0
+loaded_text:
+  .ascii "\r\nLOADED\r\n"
+  .byte 0
+ready_text:
+  .ascii "READY\r\n"
+  .byte 0
+prompt_text:
+  .ascii "nexo> "
+  .byte 0
+halt_text:
+  .ascii "HALT\r\n"
+  .byte 0
+saved_text:
+  .ascii "OK\r\n"
   .byte 0
 
 ; M3.3: all state remains in the existing 64-byte system reserve.
@@ -685,6 +564,11 @@ vcur1 = 0x2036
 vrow = 0x2037
 vscrolly = 0x2038
 vchar = 0x2039
+; Command search: line length, position in line and table, character sought.
+length = 0x203a
+line_at = 0x203b
+table_at = 0x203c
+wanted = 0x203d
 fram_lo = 0xff08
 fram_hi = 0xff09
 fram_io = 0xff0a
@@ -721,133 +605,11 @@ task1:
   STA job1
   RET
 
-extended_dispatch:
-ext_0:
-  TXA
-  CMP 4
-  JNZ ext_1
-  LDA 0x2000
-  CMP 106
-  JNZ ext_1
-  LDA 0x2001
-  CMP 111
-  JNZ ext_1
-  LDA 0x2002
-  CMP 98
-  JNZ ext_1
-  LDA 0x2003
-  CMP 115
-  JNZ ext_1
-  JMP jobs_show
-ext_1:
-  TXA
-  CMP 6
-  JNZ ext_2
-  LDA 0x2000
-  CMP 106
-  JNZ ext_2
-  LDA 0x2001
-  CMP 111
-  JNZ ext_2
-  LDA 0x2002
-  CMP 98
-  JNZ ext_2
-  LDA 0x2003
-  CMP 115
-  JNZ ext_2
-  LDA 0x2004
-  CMP 32
-  JNZ ext_2
-  JMP jobs_set
-ext_2:
-  TXA
-  CMP 8
-  JNC ext_3
-  LDA 0x2000
-  CMP 115
-  JNZ ext_3
-  LDA 0x2001
-  CMP 97
-  JNZ ext_3
-  LDA 0x2002
-  CMP 118
-  JNZ ext_3
-  LDA 0x2003
-  CMP 101
-  JNZ ext_3
-  LDA 0x2004
-  CMP 32
-  JNZ ext_3
-  JMP save_parse
-ext_3:
-  TXA
-  CMP 5
-  JNZ ext_4
-  LDA 0x2000
-  CMP 99
-  JNZ ext_4
-  LDA 0x2001
-  CMP 97
-  JNZ ext_4
-  LDA 0x2002
-  CMP 116
-  JNZ ext_4
-  LDA 0x2003
-  CMP 32
-  JNZ ext_4
-  JMP cat_parse
-ext_4:
-  TXA
-  CMP 5
-  JNZ ext_5
-  LDA 0x2000
-  CMP 100
-  JNZ ext_5
-  LDA 0x2001
-  CMP 101
-  JNZ ext_5
-  LDA 0x2002
-  CMP 108
-  JNZ ext_5
-  LDA 0x2003
-  CMP 32
-  JNZ ext_5
-  JMP del_parse
-ext_5:
-  TXA
-  CMP 2
-  JNZ ext_6
-  LDA 0x2000
-  CMP 108
-  JNZ ext_6
-  LDA 0x2001
-  CMP 115
-  JNZ ext_6
-  JMP fs_ls
-ext_6:
-  TXA
-  CMP 3
-  JNZ ext_7
-  LDA 0x2000
-  CMP 99
-  JNZ ext_7
-  LDA 0x2001
-  CMP 108
-  JNZ ext_7
-  LDA 0x2002
-  CMP 115
-  JNZ ext_7
-  CALL cls
-  JMP prompt
-ext_7:
-  CALL err_cmd
-  JMP prompt
-
 jobs_set:
   LDA 0x2005
   SUB 48
   CMP 4
-  JC ext_7
+  JC bad_command
   STA jobmask
   LDI 2
   STA 0xff07           ; discard stale timer notification on reconfiguration
@@ -872,18 +634,20 @@ jobs_show:
 save_parse:
   LDA 0x2006
   CMP 32
-  JNZ ext_7
-  TXA
+  JNZ bad_command
+  LDA length
   SUB 7
+  JNC bad_command
+  JZ bad_command
   STA newlen
   LDA 0x2005
   CALL fs_slot
-  JNC ext_7
+  JNC bad_command
   JMP fs_write
 cat_parse:
   LDA 0x2004
   CALL fs_slot
-  JNC ext_7
+  JNC bad_command
   CALL fs_find
   LDA alen
   JZ fs_missing
@@ -903,12 +667,13 @@ fs_cat_loop:
 del_parse:
   LDA 0x2004
   CALL fs_slot
-  JNC ext_7
+  JNC bad_command
   LDI 0
   STA newlen
   JMP fs_write
 fs_missing:
-  CALL missing_text
+  LDX missing_text - text0
+  CALL print0
   JMP prompt
 
 fs_slot:
@@ -1128,7 +893,8 @@ fs_commit:
   JNC fs_io_error
   CALL fs_compare
   JNC fs_io_error
-  CALL saved_text
+  LDX saved_text - text1
+  CALL print1
   JMP prompt
 fs_compare:
   LDA cgen
@@ -1143,50 +909,12 @@ fs_compare:
   CMP 0
   RET
 fs_io_error:
-  CALL storage_error
+  LDX storage_error - text1
+  CALL print1
   JMP prompt
 
-missing_text:
-  LDX 0
-missing_text_loop:
-  LDAX missing_text_data
-  JZ missing_text_done
-  CALL putc
-  INX
-  JMP missing_text_loop
-missing_text_done:
-  RET
-missing_text_data:
-  .ascii "ERR empty\r\n"
-  .byte 0
 
-saved_text:
-  LDX 0
-saved_text_loop:
-  LDAX saved_text_data
-  JZ saved_text_done
-  CALL putc
-  INX
-  JMP saved_text_loop
-saved_text_done:
-  RET
-saved_text_data:
-  .ascii "OK\r\n"
-  .byte 0
 
-storage_error:
-  LDX 0
-storage_error_loop:
-  LDAX storage_error_data
-  JZ storage_error_done
-  CALL putc
-  INX
-  JMP storage_error_loop
-storage_error_done:
-  RET
-storage_error_data:
-  .ascii "ERR storage\r\n"
-  .byte 0
 
 ; 16 text colours, low byte {green, blue} then red. 1 is the paper, 15 the ink.
 colours:

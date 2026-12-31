@@ -14,9 +14,14 @@ INSTRUCTION = re.compile(r"(\s*)(\w+)(M)\s+(\w+)")
 EQUATE = re.compile(r"(\w+)\s*=\s*0x[0-9a-f]+")
 
 
+def v02(source: str) -> str:
+    """The same program without the short forms of v0.3."""
+    return re.sub(r"(?m)^\.compact\b.*\n", "", source)
+
+
 def lower(source: str) -> tuple[str, int]:
     """Return v0.1 source and the number of bytes of RAM routines."""
-    lines, stubs = source.splitlines(), {}  # variable -> operation
+    lines, stubs = v02(source).splitlines(), {}  # variable -> operation
     for line in lines:
         match = INSTRUCTION.match(line)
         if match and match[2] + "M" in ISA:

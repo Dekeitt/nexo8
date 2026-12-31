@@ -11,7 +11,7 @@
 
 - ALU, registros A y X y bus de datos de 8 bits; PC y SP de 16 bits.
 - Espacio de direcciones plano de 64 KiB, sin MMU en v0.1.
-- ISA original v0.2 de acumulador, instrucción de 1 a 3 bytes, operandos de 16 bits little-endian.
+- ISA original v0.3 de acumulador, instrucción de 1 a 3 bytes, operandos de 16 bits little-endian.
 - Referencia funcional no temporizada. Primera microarquitectura RTL implementada: máquina de estados fetch/decode/execute con protocolo valid/ready/error; permite memoria síncrona. Ver [contrato M1](microarchitecture.md).
 - Ejecución solapada con el fetch siguiente y lectura adelantada en la memoria, medidas frente al multiciclo de M1: [optimización](m1-optimization.md).
 - No cachés, ejecución especulativa ni predicción de saltos iniciales. Evaluarlas únicamente si existe una ganancia medible.

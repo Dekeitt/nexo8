@@ -1,4 +1,4 @@
-; AtomOS H01 (github.com/Dekeitt/AtomOS, src/atom.asm) rewritten for Nexo8 v0.2.
+; AtomOS H01 (github.com/Dekeitt/AtomOS, src/atom.asm) rewritten for Nexo8.
 ; It exists to measure the ISA with real operating-system code, not as NexoOS:
 ; there is no UART RX yet, so keys come from a script in ROM, and the two note
 ; records live in RAM instead of NVRAM. Commands, record format, commit order and
@@ -18,6 +18,7 @@ TEMP = 0x2008
 INDEX = 0x2009
 NOTE = 0x2020
 
+.compact
     LDI 0xff
     STA ACTIVE
     CALL valid

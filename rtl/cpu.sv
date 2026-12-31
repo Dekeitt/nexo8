@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Nexo8 ISA v0.2, in-order core whose execute step overlaps the next opcode fetch.
+// Nexo8 ISA v0.3, in-order core whose execute step overlaps the next opcode fetch.
 // The bus is never idle: without wait states an instruction takes exactly as many
 // cycles as it makes transfers, except that interrupt entry and return each take one
 // cycle without a transfer, and WFE waits off the bus. That needs no speculation, so there is nothing to
@@ -63,13 +63,23 @@ module nexo8_cpu (
             8'h00, 8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h14, 8'h17, 8'h18,
             8'h36, 8'h37, 8'h38: operand_bytes = 2'd0;
             8'h10, 8'h13, 8'h20, 8'h21, 8'h22,
-            8'h23, 8'h24, 8'h25, 8'h26: operand_bytes = 2'd1;
+            8'h23, 8'h24, 8'h25, 8'h26,
+            8'h51, 8'h52, 8'h68, 8'h69, 8'h6a, 8'h6b, 8'h6c, 8'h6d, 8'h6e,
+            8'h70, 8'h71, 8'h72, 8'h73, 8'h74: operand_bytes = 2'd1;
             8'h11, 8'h12, 8'h15, 8'h16,
             8'h28, 8'h29, 8'h2a, 8'h2b, 8'h2c, 8'h2d, 8'h2e, 8'h30, 8'h31,
             8'h32, 8'h33, 8'h34, 8'h35: operand_bytes = 2'd2;
             default: operand_bytes = 2'd3;
         endcase
     endfunction
+
+    // Bit 6 marks the short form, with one byte of address. The rest of the opcode is
+    // the same, and an undefined one never gets past FETCH, so the bit is ignored
+    // wherever the operation itself is decoded.
+    logic short_form;
+    logic [5:0] op;
+    assign short_form = opcode[6];
+    assign op = opcode[5:0];
 
     // The stack holds 0..8192 free bytes. SP starts at 4000 and only checked
     // instructions move it, so 14 bits describe every reachable value and the
@@ -95,19 +105,19 @@ module nexo8_cpu (
         alu_op = ALU_ADD;
         alu_cin = c_reg;
         if (!executing) begin
-            if (opcode == 8'h15 || opcode == 8'h16) alu_a = x_reg;
-        end else casez (opcode) // 2x: immediate or, with bit 3, from memory
-            8'h14: begin // INX = X + 0 + 1
+            if (op == 6'h15 || op == 6'h16) alu_a = x_reg;
+        end else casez (op) // 2x: immediate or, with bit 3, from memory
+            6'h14: begin // INX = X + 0 + 1
                 alu_a = x_reg; alu_b = 8'h00; alu_op = ALU_ADC; alu_cin = 1'b1;
             end
-            8'h17: begin alu_a = a_reg; alu_b = 8'h00; end
-            8'h18: begin alu_a = x_reg; alu_b = 8'h00; end
-            8'b0010_?000: alu_a = a_reg;
-            8'b0010_?110: begin alu_a = a_reg; alu_op = ALU_ADC; end
-            8'b0010_?001, 8'b0010_?101: begin alu_a = a_reg; alu_op = ALU_SUB; end
-            8'b0010_?010: begin alu_a = a_reg; alu_op = 3'd3; end
-            8'b0010_?011: begin alu_a = a_reg; alu_op = ALU_OR; end
-            8'b0010_?100: begin alu_a = a_reg; alu_op = 3'd5; end
+            6'h17: begin alu_a = a_reg; alu_b = 8'h00; end
+            6'h18: begin alu_a = x_reg; alu_b = 8'h00; end
+            6'b10_?000: alu_a = a_reg;
+            6'b10_?110: begin alu_a = a_reg; alu_op = ALU_ADC; end
+            6'b10_?001, 6'b10_?101: begin alu_a = a_reg; alu_op = ALU_SUB; end
+            6'b10_?010: begin alu_a = a_reg; alu_op = 3'd3; end
+            6'b10_?011: begin alu_a = a_reg; alu_op = ALU_OR; end
+            6'b10_?100: begin alu_a = a_reg; alu_op = 3'd5; end
             default: begin end // LDI, LDX, LDA, LDAX, POP: 0 + operand
         endcase
     end
@@ -115,10 +125,10 @@ module nexo8_cpu (
                   .result(alu_result), .z(alu_z), .c(alu_c));
 
     logic write_a, write_x, write_c;
-    assign write_x = executing && (opcode == 8'h13 || opcode == 8'h14 || opcode == 8'h17);
+    assign write_x = executing && (op == 6'h13 || op == 6'h14 || op == 6'h17);
     assign write_a = executing && !write_x &&
-                     !(opcode[5] && opcode[2:0] == 3'd5); // CMP and CMPM discard
-    assign write_c = executing && opcode[5:4] == 2'b10;
+                     !(op[5] && op[2:0] == 3'd5); // CMP and CMPM discard
+    assign write_c = executing && op[5:4] == 2'b10;
     assign a = write_a ? alu_result : a_reg;
     assign x = write_x ? alu_result : x_reg;
     assign z = executing ? alu_z : z_reg;
@@ -126,12 +136,12 @@ module nexo8_cpu (
 
     logic taken;
     always_comb begin
-        case (opcode)
-            8'h30: taken = 1'b1;
-            8'h31: taken = z_reg;
-            8'h32: taken = !z_reg;
-            8'h33: taken = c_reg;
-            8'h34: taken = !c_reg;
+        case (op)
+            6'h30: taken = 1'b1;
+            6'h31: taken = z_reg;
+            6'h32: taken = !z_reg;
+            6'h33: taken = c_reg;
+            6'h34: taken = !c_reg;
             default: taken = 1'b0;
         endcase
     end
@@ -139,20 +149,25 @@ module nexo8_cpu (
     // The address of the next transfer is chosen on the edge that accepts the
     // current one and held in a register, so no arithmetic precedes the bus.
     logic fetching, memory_op;
-    logic [15:0] pc_step, target, next_addr;
+    logic [15:0] pc_step, target, short_target, next_addr;
     assign fetching = state == FETCH || state == IMM8 ||
                       state == IMM16_LO || state == IMM16_HI;
-    assign memory_op = opcode[5:4] != 2'b11;     // among 3-byte instructions
+    assign memory_op = op[5:4] != 2'b11;         // among those with an address
     assign pc_step = pc + {15'd0, fetching};
     // Jump, call, return or data address; only an indexed one can carry.
     assign target = {(state == CALL_LO ? operand[15:8] : bus_rdata) + {7'd0, alu_c},
                      alu_result};
+    // No addition here either: the low byte comes straight from the bus. The page of
+    // a jump is that of its operand, whose address is the PC.
+    assign short_target = {memory_op ? 8'h20 : pc[15:8], bus_rdata};
     always_comb begin
         next_addr = pc_step;
         case (state)
             FETCH: // 36 RET, 37 PUSH, 38 POP; illegal opcodes stop the core
                 if (bus_rdata[5:4] == 2'b11 && (bus_rdata[3] || &bus_rdata[2:1]))
                     next_addr = bus_rdata[0] ? {3'b001, stack_step[12:0]} : sp;
+            IMM8:
+                if (short_form && (memory_op || taken)) next_addr = short_target;
             IMM16_HI:
                 if (memory_op || taken) next_addr = target;
                 else if (opcode == 8'h35) next_addr = {3'b001, stack_step[12:0]};
@@ -273,7 +288,17 @@ module nexo8_cpu (
                             endcase
                         endcase
                     end
-                    IMM8, MEM_READ: begin
+                    IMM8:
+                        if (!short_form) begin
+                            executing <= 1'b1;
+                            finish_instruction();
+                        end else if (memory_op)
+                            state <= op == 6'h12 ? MEM_WRITE : MEM_READ;
+                        else begin
+                            if (taken) pc <= short_target;
+                            finish_instruction();
+                        end
+                    MEM_READ: begin
                         executing <= 1'b1;
                         finish_instruction();
                     end

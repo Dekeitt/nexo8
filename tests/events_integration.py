@@ -21,7 +21,7 @@ class SampledBus(Bus):
         return self.cpu.sleeping or self.line # only an event ends WFE
 
 
-def random_program(rng):
+def random_program(rng,compact):
     """Random main program and handler; the handler ends in IRET."""
     simple=["INX","TAX","TXA","NOP","LDI {i}","LDX {i}","ADD {i}","ADC {i}","SUB {i}","AND {i}",
             "OR {i}","XOR {i}","CMP {i}","LDA {m}","STA {m}","LDAX {m}","STAX {m}","ADDM {m}",
@@ -36,7 +36,7 @@ def random_program(rng):
                            f"{line(simple)}\n{prefix}{n}:")
             else: out.append(line(ops))
         return out
-    text=[" JMP main"]+[" NOP"]*12+["irq:"]
+    text=[" JMP main"]+[" NOP"]*12+[".compact"]*compact+["irq:"]
     text+=block("h",rng.randrange(1,8),simple+["WFE"]*(rng.random()<.3))+[" IRET","sub:"]
     text+=block("s",rng.randrange(3),[op for op in simple if op!="CALL sub"])+[" RET","main:"," EI","again:"]
     text+=block("m",40,simple+["EI","WFE","DI"])+[" JMP again"]
@@ -65,7 +65,7 @@ def random_interrupts(tmp,count=200):
     run(["iverilog","-g2012","-s","tb_cpu_irq","-o",str(exe),
          "rtl/alu.sv","rtl/cpu.sv","rtl/tb_cpu_irq.sv"])
     def one(seed):
-        image=random_program(random.Random(seed)); rom=tmp/f"random{seed}.hex"
+        image=random_program(random.Random(seed),seed%2); rom=tmp/f"random{seed}.hex"
         rom.write_text(rom_text(image),encoding="ascii")
         return check_random(exe,rom,image,seed)
     with ThreadPoolExecutor(os.cpu_count()) as pool: results=list(pool.map(one,range(1,count+1)))

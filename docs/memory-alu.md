@@ -45,7 +45,7 @@ Lo que ahorrarían dos codificaciones que **no existen**, sobre el Atom de v0.2:
 | Dirección corta a una página de datos | 76 | −11,3 % | −8,6 % |
 | Salto relativo de 8 bits | 43 | −6,4 % | −7,3 % |
 
-- La dirección corta es ahora la candidata con más ahorro. No se añade todavía: duplicaría instrucciones y fijaría dónde van las variables con un solo programa medido.
+- La dirección corta era la candidata con más ahorro. Se añadió después, medida también con NexoOS: [ISA v0.3](short-forms.md).
 - Sin variantes indexadas por X (`CMPX tabla`): Atom no las necesita. Una búsqueda en tabla o un CRC podría justificarlas.
 - 27 y 2F siguen siendo ilegales.
 
@@ -59,7 +59,7 @@ La evidencia es un solo programa. NexoOS no gana nada con estas instrucciones, p
 - 11 errores introducidos a propósito en el núcleo y el bus, los 11 detectados.
 
 ```sh
-python3 benchmarks/density.py
+python3 benchmarks/density.py    # incluye también la v0.3
 python3 benchmarks/rtl.py --timing   # todo, frente a M3.2
 # Solo el cambio de ISA, desde el commit 991a4c6:
 python3 benchmarks/rtl.py --timing --baseline 807a3ca
