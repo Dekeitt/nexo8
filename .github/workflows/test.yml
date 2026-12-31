@@ -38,6 +38,8 @@ jobs:
         run: yosys -p 'read_verilog -sv rtl/alu.sv rtl/cpu.sv; synth -top nexo8_cpu; check -assert; stat'
       - name: Formal equivalence and invariants
         run: tests/formal.sh
+      - name: Size as a chip, in generic gates
+        run: make rom && python3 benchmarks/asic.py
   experiments:
     runs-on: ubuntu-latest
     steps:
@@ -77,6 +79,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y iverilog
       - name: UART RX, timer and pin-level OS execution
         run: python3 tests/os_integration.py
+      - name: A game loaded and played through the pins
+        run: python3 tests/apps_integration.py
       - name: Precise IRQ context, event loop and WFE
         run: python3 tests/events_integration.py
   gpu:

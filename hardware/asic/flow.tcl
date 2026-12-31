@@ -1,0 +1,59 @@
+# From a SKY130 netlist to a routed block. run.py sets top, density, spread, lib, pdk, out and unused.
+read_lef $lib/techlef/sky130_fd_sc_hd__nom.tlef
+read_lef $lib/lef/sky130_fd_sc_hd.lef
+read_verilog $out/netlist.v
+link_design $top
+foreach cell $unused { catch {set_dont_use $cell} }
+source $here/constraints.tcl
+### FLOORPLAN: run.py sets the die and its tracks here; those Tcl commands do not work inside Python.
+tapcell -distance 13 -tapcell_master sky130_fd_sc_hd__tapvpwrvgnd_1 -endcap_master sky130_fd_sc_hd__decap_3
+foreach {net kind pins} {VPWR -power {VPWR VPB} VGND -ground {VGND VNB}} {
+    foreach pin $pins { add_global_connection -net $net -pin_pattern ^$pin$ $kind }
+}
+global_connect
+set_voltage_domain -power VPWR -ground VGND
+define_pdn_grid -name grid -pins met5
+add_pdn_stripe -grid grid -layer met1 -width 0.48 -followpins
+add_pdn_stripe -grid grid -layer met4 -width 1.6 -pitch 50 -offset 12
+add_pdn_stripe -grid grid -layer met5 -width 1.6 -pitch 50 -offset 12
+add_pdn_connect -grid grid -layers {met1 met4}
+add_pdn_connect -grid grid -layers {met4 met5}
+pdngen
+
+set_routing_layers -signal met1-met4 -clock met3-met4
+set_wire_rc -signal -layer met2
+set_wire_rc -clock -layer met3
+place_pins -hor_layers met3 -ver_layers met2
+global_placement -density $spread -pad_left 1 -pad_right 1 -timing_driven
+estimate_parasitics -placement
+repair_design -slew_margin 30 -cap_margin 30
+repair_timing -setup
+detailed_placement
+
+repair_clock_inverters
+clock_tree_synthesis -buf_list {sky130_fd_sc_hd__clkbuf_4 sky130_fd_sc_hd__clkbuf_8 sky130_fd_sc_hd__clkbuf_16} -root_buf sky130_fd_sc_hd__clkbuf_16
+set_propagated_clock [all_clocks]
+estimate_parasitics -placement
+repair_clock_nets
+estimate_parasitics -placement
+repair_timing -setup -setup_margin 0.1
+repair_timing -hold -hold_margin 0.05
+detailed_placement
+check_placement -verbose
+write_db $out/placed.odb
+
+global_route -congestion_iterations 50
+repair_antennas sky130_fd_sc_hd__diode_2
+global_connect
+detailed_route -output_drc $out/route.drc -droute_end_iter 40 -verbose 1
+check_antennas
+filler_placement {sky130_fd_sc_hd__decap_8 sky130_fd_sc_hd__decap_6 sky130_fd_sc_hd__decap_4 sky130_fd_sc_hd__decap_3 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_1}
+global_connect
+write_db $out/routed.odb
+write_def $out/$top.def
+write_verilog $out/routed.v
+
+define_process_corner -ext_model_index 0 nominal
+extract_parasitics -ext_model_file $pdk/libs.tech/openlane/rules.openrcx.sky130A.nom.calibre
+write_spef $out/$top.spef
+puts "RESULT drc [detailed_route_num_drvs]"

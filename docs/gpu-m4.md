@@ -151,7 +151,7 @@ Los pines 38 (reloj) y 42 (`dvi_b[2]`) comparten celda y no admiten relojes dist
 
 ## NexoOS en pantalla
 
-![NexoOS 0.4](img/nexoos.png)
+![NexoOS 0.5](img/nexoos.png)
 
 `putc` escribe en el puerto serie y en una consola de 40×30, sin cambiar la ABI. Cada carácter es una copia de una palabra, porque la CPU no tiene punteros y el copiador acepta direcciones de 16 bits. Subir la pantalla cuesta un registro y borrar una fila. El vector 0015 (`cls`) recupera la consola desde cualquier estado de la GPU.
 

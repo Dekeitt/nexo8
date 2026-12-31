@@ -1,4 +1,4 @@
-"""Upload a trusted 1..255 byte NexoOS application over serial, verify readback.
+"""Upload a trusted NexoOS application of up to 7,680 bytes over serial, verify readback.
 
 Requires pyserial only for physical hardware. Start with a fresh prompt/reset.
 The device has no process isolation or authentication; never run unknown code.
@@ -8,6 +8,7 @@ from pathlib import Path
 import time
 
 PROMPT = b"nexo> "
+MAX_SIZE = 7680
 
 
 def read_exact(port, count, timeout=3.0):
@@ -31,15 +32,17 @@ def read_until(port, marker, timeout=5.0, limit=4096):
 
 
 def upload(port, image):
-    if not 1 <= len(image) <= 255:
-        raise ValueError("application must be 1..255 bytes")
+    if not 1 <= len(image) <= MAX_SIZE:
+        raise ValueError(f"application must be 1..{MAX_SIZE} bytes")
+    small = len(image) <= 255  # `load` also exists in older monitors
+    length = len(image).to_bytes(1 if small else 2, "little")
     read_until(port, PROMPT)
-    port.write(b"load\r")
+    port.write(b"load\r" if small else b"loadw\r")
     response = read_until(port, b"READY\r\n")
     if b"ERR" in response:
         raise IOError("monitor rejected load")
     # Pace the stream: one byte, one exact RAM readback. Do not send LF after CR.
-    for value in bytes([len(image)]) + image:
+    for value in length + image:
         expected = bytes([value])
         port.write(expected)
         if read_exact(port, 1) != expected:
@@ -56,8 +59,8 @@ def main():
     parser.add_argument("image", type=Path)
     args = parser.parse_args()
     image = args.image.read_bytes()
-    if not 1 <= len(image) <= 255:
-        parser.error("application must be 1..255 bytes")
+    if not 1 <= len(image) <= MAX_SIZE:
+        parser.error(f"application must be 1..{MAX_SIZE} bytes")
     try:
         import serial
     except ImportError:

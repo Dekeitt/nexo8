@@ -19,6 +19,8 @@ Misma fuente y misma salida. Ciclos con memoria ideal, sin esperas de la UART:
 | NexoOS, código (B) | 1.664 | **1.452** | −12,7 % |
 | NexoOS, ciclos en una sesión con todas las órdenes | 162.327 | **139.650** | −14,0 % |
 
+La serpiente ([`os/apps/snake.asm`](../os/README.md#serpiente)) se escribió después de fijar la v0.3, así que sirve para comprobarla: 863 → **737** B (−14,6 %) y 81.922 → **72.815** ciclos (−11,1 %). Las cifras de NexoOS son de la versión 0.4; con el cargador nuevo de la 0.5 los porcentajes no cambian.
+
 En esa sesión por el puerto serie el tiempo total solo baja un 1 %, de 1.153.283 a 1.141.630 ciclos, porque casi todo es esperar a la UART. La mejora se nota en cálculo, no en teclear.
 
 ## Coste
@@ -53,7 +55,18 @@ Un salto relativo suma el PC al byte que acaba de salir de la memoria, y esa sum
 | Cargar X de memoria | −0,7 % | −1,0 % | −0,2 % | −0,1 % |
 | Comparar X | −0,7 % | −1,0 % | −0,4 % | −0,2 % |
 
-Las filas sin añadir son un techo: suponen que cada sitio puede cambiarse sin guardar A ni los indicadores. Ninguna llega al 4 %. No se han valorado desplazamientos ni punteros, que cambiarían el algoritmo y no solo la codificación.
+Las filas sin añadir son un techo: suponen que cada sitio puede cambiarse sin guardar A ni los indicadores. Ninguna pasa del 4 %, tampoco en la serpiente.
+
+### La siguiente candidata: punteros
+
+La CPU no puede leer ni escribir en una dirección guardada en memoria. El cargador, `putc` y la serpiente lo resuelven modificando su propio código en RAM o pidiendo una copia de una palabra a la GPU. Estimación a mano de una carga y un guardado por puntero en la página 20h (`LDA (p)`, sin X, que esas rutinas deben conservar: 2 bytes, 5 ciclos), que **no existen**:
+
+| | Ahora | Con puntero | En el total |
+|---|---:|---:|---:|
+| Poner una celda en la serpiente | 31 B, 44 ciclos | 13 B, 24 ciclos | −7 % de los ciclos del juego |
+| Letra de `putc` en pantalla | 29 B, 38 ciclos | 12 B, 20 ciclos | −11 % de los de NexoOS |
+
+Costaría dos estados nuevos en el núcleo. Hay que medirlo antes de decidir.
 
 ## Antes, el software
 
@@ -71,7 +84,7 @@ La ROM incluye 768 B de fuente. Reconocer una orden cuesta ahora más ciclos que
 
 - Fija la página 20h como la de variables. Quien ponga las suyas en otra usa la forma larga.
 - El ahorro de los saltos depende de dónde caiga el código respecto a las páginas de 256 bytes.
-- Son dos programas del mismo estilo; falta medir aplicaciones. La ISA sigue siendo un borrador.
+- Son tres programas pequeños. La ISA sigue siendo un borrador.
 - Nada está medido en placa. La energía está sin medir.
 
 ## Verificación
