@@ -1,4 +1,4 @@
-# NexoOS 0.7 — monitor ROM, archivos y tareas
+# NexoOS 0.8 — monitor ROM, archivos y tareas
 
 Sistema mínimo original para la ISA Nexo8 v0.4. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Guarda [archivos con nombre](../docs/nexofs.md) en la FRAM y arranca programas desde ella. Ejecuta hasta tres programas en [segundo plano](../docs/tasks.md), con multitarea cooperativa. **No** ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
@@ -35,9 +35,9 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (4717 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (5013 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
-| 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Entre órdenes las usa el monitor |
+| 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Las usan también el monitor, entre órdenes, y los servicios de archivos |
 | 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |
 | 3F00–3F9F | 160 | [Tabla y pilas de las tareas](../docs/tasks.md#memoria) |
 | 3FA0–3FFF | 96 | Pila de la consola y la aplicación, SP inicial 4000h |
@@ -57,6 +57,7 @@ Vectores ROM de 3 bytes (JMP absoluto); llamar siempre al vector y terminar con 
 | 0012 | yield | Deja pasar a las demás tareas; preserva X; A/flags volátiles |
 | 0015 | cls | Restaura la pantalla de texto desde cualquier estado de la GPU y la borra; A, X y flags volátiles |
 | 0018 | sleep | Descansa A milisegundos mientras siguen las demás; preserva X; A/flags volátiles |
+| 001B–0024 | file_read, file_write, file_append, file_delete | [Archivos](../docs/nexofs.md#desde-un-programa); A, X, flags y 2040–20FF volátiles |
 
 Una aplicación puede usar Nexo2D directamente. Si cambia registros, fuente o paleta, debe llamar a `cls` antes de volver, o pedir al usuario que lo haga.
 
@@ -76,13 +77,13 @@ El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploade
 
 ![Serpiente](../docs/img/snake.png)
 
-`os/apps/snake.asm`, 942 B. Teclas `w a s d`, `q` sale y `r` repite. El tablero es el propio mapa de texto, la comida es un sprite y la CPU duerme entre fotogramas: en el más cargado está despierta 1.016 de 210.000 ciclos. Sin placa, se puede jugar una partida escrita y ver el resultado:
+`os/apps/snake.asm`, 1.095 B. Teclas `w a s d`, `q` sale y `r` repite. El récord queda en el archivo `snake.hi`; `del snake.hi` lo borra. El tablero es el propio mapa de texto, la comida es un sprite y la CPU duerme entre fotogramas: jugando está despierta 821 de 210.000 ciclos en el más cargado, y 94.169 en el que guarda el récord. Sin placa, se puede jugar una partida escrita y ver el resultado:
 
 ```sh
 python3 tools/play.py os/apps/snake.asm --frames 60 --keys 20:w --png build/snake.png
 ```
 
-La prueba `tests/apps_integration.py` la carga por los pines de la UART en el SoC simulado, la guarda en la FRAM, reinicia, la arranca con `run`, juega y compara toda la RAM de vídeo con el emulador.
+La prueba `tests/apps_integration.py` la carga por los pines de la UART en el SoC simulado, la guarda en la FRAM, reinicia, la arranca con `run`, juega y compara toda la RAM de vídeo con el emulador. También comprueba el récord guardado.
 
 [Resultados M3 inicial](../docs/m3-validation.md) y [benchmark de NexoOS 0.2 (M3.2)](../docs/m32-validation.md).
 
@@ -95,5 +96,4 @@ La prueba `tests/apps_integration.py` la carga por los pines de la UART en el So
 [Comparativa de AtomOS, FUZIX, Collapse OS y Contiki](../docs/m3-os-research.md).
 
 - [IRQ, contexto sombra y WFE](../docs/events-m3.md) implementados. Medir potencia real; ampliar el bucle de eventos a handlers cooperativos.
-- Que las aplicaciones puedan abrir [archivos](../docs/nexofs.md).
 - Medir latencia, potencia y estabilidad en FPGA física. Validar portabilidad de otros SO solo con su ISA y licencia verificadas.

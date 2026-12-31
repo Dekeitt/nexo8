@@ -1,6 +1,6 @@
 # NexoFS 1: archivos con nombre en la FRAM
 
-2026-12-31, NexoOS 0.6. Sustituye al almacén de dos archivos de 24 caracteres de [M3.3](m33-storage.md). Un disco con el formato anterior se ve vacío. Probado en simulación, no con una FRAM real.
+2026-12-31, desde NexoOS 0.6; los programas pueden usarlos [desde la 0.8](#desde-un-programa). Sustituye al almacén de dos archivos de 24 caracteres de [M3.3](m33-storage.md). Un disco con el formato anterior se ve vacío. Probado en simulación, no con una FRAM real.
 
 | | |
 |---|---|
@@ -23,6 +23,54 @@
 | `del NOMBRE` | Lo borra; los datos siguen en la FRAM hasta que se reutilicen |
 
 Errores: `ERR no file`, `ERR type` (por ejemplo, `run` de un texto), `ERR full` y `ERR storage` (la FRAM falta o devuelve otra cosa).
+
+## Desde un programa
+
+Cuatro servicios, para aplicaciones y tareas. Cada llamada hace la operación entera: no hay que abrir ni cerrar nada, y un corte de luz deja el archivo viejo o el nuevo.
+
+| Vector | Servicio | Qué hace |
+|---|---|---|
+| 001B | file_read | Copia el archivo entero en memoria. Devuelve su longitud: A el byte alto, X el bajo |
+| 001E | file_write | Crea el archivo o lo sustituye |
+| 0021 | file_append | Añade al final, o crea el archivo |
+| 0024 | file_delete | Lo borra; de la ficha solo mira el nombre |
+
+A y X llevan la dirección de una ficha de 18 bytes, A el byte alto:
+
+| Byte | Campo |
+|---:|---|
+| 0–12 | Nombre, de 1 a 12 caracteres, y un cero |
+| 13 | `T` o `P`; tiene que ser el del archivo si ya existe, salvo al sustituirlo |
+| 14–15 | Dirección de los datos, byte bajo primero |
+| 16–17 | Longitud; al leer, la máxima que cabe |
+
+C=1 si ha ido bien. Si no, C=0 y A dice por qué: 1 nombre, 2 no existe, 3 tipo, 4 longitud (cero, o no cabe al leer), 5 lleno, 6 fallo de la FRAM o datos dañados.
+
+```asm
+  LDA at
+  TAX
+  LDA at + 1
+  CALL 0x001e       ; file_write
+  JNC failed
+  ...
+at:
+  .word request
+request:
+  .ascii "notas"
+  .byte 0,0,0,0,0,0,0,0
+  .ascii "T"
+  .word text, 6
+text:
+  .ascii "hola\r\n"
+```
+
+- **Cambian A, X, los indicadores y toda la zona 2040–20FF**, también para la aplicación si quien llama es una tarea. Lo que deba durar tiene que estar en otro sitio.
+- Usan 10 bytes de pila.
+- Las demás tareas esperan mientras dura. Si la consola está recibiendo un programa con `load`, la llamada espera a que termine.
+- Si `file_read` devuelve 6, los datos dañados ya están copiados.
+- No se comprueba la dirección: se puede leer encima de otro programa.
+
+La serpiente guarda así su récord, en `snake.hi`.
 
 ## Formato
 
@@ -58,19 +106,20 @@ Por eso sustituir un archivo necesita sitio para los dos a la vez.
 
 - Un corte en cada escritura de `save`, `add`, `store` y `del`, y otro durante la reparación: siempre queda el archivo viejo o el nuevo, completo, y los demás intactos. Dos versiones rotas a propósito fallan la prueba.
 - Sesiones al azar contra un modelo en Python, que además lee el disco siguiendo esta página.
+- Los cuatro servicios: 370 llamadas al azar contra el modelo, con nombres, tipos y longitudes malos incluidos; tres tareas que escriben a la vez, y con una carga o una línea a medias en la consola. De siete versiones rotas a propósito, seis fallan las pruebas; la séptima solo cambiaba qué error se devuelve en un caso, que ahora también se prueba.
 - Cada byte de una entrada alterado, datos alterados, FRAM ausente y FRAM con contenido al azar.
-- En el SoC simulado: consola, pantalla y los 32 KiB de la FRAM iguales que en el emulador. La serpiente se carga, se guarda, se reinicia la máquina y se juega con `run`.
+- En el SoC simulado: consola, pantalla y los 32 KiB de la FRAM iguales que en el emulador. La serpiente se carga, se guarda, se reinicia la máquina, se juega con `run` y deja su récord.
 
-| Serpiente, 942 B | Ciclos | A 12,56 MHz |
+| Serpiente, 1.095 B | Ciclos | A 12,56 MHz |
 |---|---:|---:|
-| `store` | 1.135.181 | 90 ms |
-| `run NOMBRE`, hasta la primera instrucción | 562.661 | 45 ms |
+| `store` | 1.306.429 | 104 ms |
+| `run NOMBRE`, hasta la primera instrucción | 644.630 | 51 ms |
 
 Casi todo el tiempo es el bus SPI a 1 MHz, que transfiere un byte por operación.
 
 ## Límites
 
-- Las aplicaciones y las tareas no pueden abrir archivos: falta esa parte de la ABI.
+- No se puede leer un trozo de un archivo: hace falta memoria para entero.
 - El monitor usa 2040–20FF entre órdenes. Una aplicación no debe esperar encontrar ahí lo que dejó.
 - `store` guarda la imagen como esté en RAM. Si el programa se modifica a sí mismo, hay que guardarlo antes de ejecutarlo.
 - El CRC detecta daños accidentales. No protege contra un disco preparado con mala intención.

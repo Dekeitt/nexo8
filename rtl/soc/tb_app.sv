@@ -18,7 +18,7 @@ module tb_app #(
 
     logic [7:0] app [0:APP_LEN-1], keys [0:FRAMES-1], received, last_byte;
     logic [47:0] tail=0;
-    integer echoed=0, cycles=0, asleep=0, awake=0, i, since, step_cycles=0, worst=0;
+    integer echoed=0, cycles=0, asleep=0, awake=0, i, since, step_cycles=0, worst=0, second=0;
     always @(posedge clk) begin
         cycles<=cycles+1;
         asleep<=dut.sleeping ? asleep+1 : 0;
@@ -85,12 +85,14 @@ module tb_app #(
             @(negedge clk) dut.gpu.events[0]=1; // sticky until acknowledged
             settle;
             step_cycles=awake-since;
-            if(step_cycles>worst) worst=step_cycles;
+            if(step_cycles>worst) begin second=worst; worst=step_cycles; end
+            else if(step_cycles>second) second=step_cycles;
         end
         wait(!dut.gpu.block_busy); repeat(4) @(negedge clk);
         for(i=0;i<16384;i=i+1) begin at=i; #1; $display("V %h",word); end
         for(i=0;i<32;i=i+1) $display("P %h",dut.gpu.palette[i]);
-        $display("DONE %0d %0d",cycles,worst);
+        for(i=0;i<32768;i=i+1) $display("F %h",media.mem[i]);
+        $display("DONE %0d %0d %0d",cycles,worst,second);
         $finish;
     end
     initial begin #400_000_000; $fatal(1,"timeout"); end
