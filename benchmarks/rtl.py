@@ -1,11 +1,11 @@
-"""The current machine against the published M3 baseline: same programs, same oracle.
+"""The current machine against the published M3.2 baseline: same programs, same oracle.
 
     python3 benchmarks/rtl.py            cycles and area (Icarus, Yosys)
     python3 benchmarks/rtl.py --timing   adds nextpnr estimates (about a minute)
     python3 benchmarks/rtl.py --baseline REF   compares with another commit
 
-The baseline is read from Git, so a full clone is needed. It predates ISA v0.2:
-it runs the v0.1 translation of Atom, and the current machine runs both. Timing figures come
+The baseline is read from Git, so a full clone is needed. It lacks the
+A-with-memory instructions: it runs the v0.1 translation of Atom, and the current machine runs both. Timing figures come
 from the place-and-route tool's model; nothing has been measured on a board.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +26,7 @@ import rtl_equivalence as rtl
 from benchmarks.v01 import lower
 from tools.assemble import assemble
 
-BASELINE = "2598b40"  # M3: the M1 core on its SoC, last version before this one
+BASELINE = "9367631"  # M3.2: the M1 core with events on its SoC, last version before this one
 CORE = ("rtl/alu.sv", "rtl/cpu.sv")
 PROGRAMS = ("boot", "arithmetic256", "copy256", "atom-v01", "atom")
 SEEDS = 9
@@ -34,7 +34,7 @@ SEEDS = 9
 DEVICES = {
     "iCEBreaker (iCE40 UP5K, SPRAM)": (
         "synth_ice40", ["nextpnr-ice40", "--up5k", "--package", "sg48", "--freq", "12",
-                        "--pcf", "hardware/icebreaker/pins.pcf"],
+                        "--pcf", "hardware/icebreaker/pins.pcf", "--no-promote-globals"],
         "ICESTORM_LC", "nexo8_icebreaker", ["hardware/icebreaker/top.sv"]),
     "ECP5 25F-6 (block RAM)": (
         "synth_ecp5", ["nextpnr-ecp5", "--25k", "--package", "CABGA256", "--speed", "6",
@@ -84,7 +84,8 @@ def area(machines, pool):
     def cells(core, synth, prefix, trace):
         # Without trace: the ports a real system leaves unconnected are removed.
         ports = "" if trace else ("delete -output " + " ".join(
-            f"nexo8_cpu/w:{p}" for p in "retire_valid retire_pc retire_opcode pc sp a x z c".split()) + ";")
+            f"nexo8_cpu/w:{p}" for p in "retire_valid retire_pc retire_opcode pc sp a x z c "
+            "sleeping irq_enabled irq_active".split()) + ";")
         with tempfile.NamedTemporaryFile("r") as report:
             run("yosys", "-q", "-p", f"read_verilog -sv {' '.join(map(str, core))}; "
                 f"hierarchy -top nexo8_cpu; proc; {ports} {synth}; "

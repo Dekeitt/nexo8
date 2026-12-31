@@ -16,7 +16,7 @@ Atom, misma fuente y misma salida que la ROM original de AtomOS H01:
 | Ciclos, SoC | 7.441 | **6.484** | −12,9 % |
 | iCEBreaker, estimado (µs) | 345 | **303** | −12 % |
 
-La cifra en µs se midió antes de integrar M3. Con el SoC actual, Atom tarda 316 µs estimados; la CPU de M1 en ese SoC, 792: [tabla completa](m1-optimization.md).
+La cifra en µs se midió antes de integrar M3. Con el SoC actual, Atom tarda 324 µs estimados; la CPU de M1 en ese SoC, 849: [tabla completa](m1-optimization.md).
 
 La versión v0.1 se genera de la misma fuente con `benchmarks/v01.py`, así que solo cambia la ISA. Sus 702 B incluyen los 15 de las rutinas que se copian a RAM.
 
@@ -49,18 +49,18 @@ Lo que ahorrarían dos codificaciones que **no existen**, sobre el Atom de v0.2:
 - Sin variantes indexadas por X (`CMPX tabla`): Atom no las necesita. Una búsqueda en tabla o un CRC podría justificarlas.
 - 27 y 2F siguen siendo ilegales.
 
-La evidencia es un solo programa. NexoOS no gana nada con v0.2, porque todas sus comparaciones y restas son con constantes. La ISA sigue siendo un borrador.
+La evidencia es un solo programa. NexoOS no gana nada con estas instrucciones, porque todas sus comparaciones y restas son con constantes. La ISA sigue siendo un borrador.
 
 ## Verificación
 
-- 450 simulaciones idénticas al emulador (90 programas; tres niveles de espera y las dos RAM del SoC), 34/34 opcodes retirados. Los programas de v0.1 dan los mismos ciclos que antes, incluida la versión v0.1 de Atom.
+- 460 simulaciones idénticas al emulador (92 programas; tres niveles de espera y las dos RAM del SoC), con las siete instrucciones nuevas retiradas. Los programas de v0.1 dan los mismos ciclos que antes, incluida la versión v0.1 de Atom.
 - Operandos en RAM, ROM y FF01. Un operando no mapeado o en FF00 falla sin tocar A ni los indicadores.
 - En el emulador, cada instrucción coincide con su inmediata para 9×9 valores y los cuatro estados de Z y C.
 - 11 errores introducidos a propósito en el núcleo y el bus, los 11 detectados.
 
 ```sh
 python3 benchmarks/density.py
-python3 benchmarks/rtl.py --timing   # todo, frente a M3
+python3 benchmarks/rtl.py --timing   # todo, frente a M3.2
 # Solo el cambio de ISA, desde el commit 991a4c6:
 python3 benchmarks/rtl.py --timing --baseline 807a3ca
 ```

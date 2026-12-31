@@ -1,11 +1,12 @@
 # RTL Nexo8
 
 - `alu.sv`: ALU combinacional de 8 bits con un solo sumador, C preservado para AND/OR/XOR, C=sin préstamo para SUB/CMP.
-- `cpu.sv`: núcleo sintetizable de 34 opcodes, un ciclo por transacción de bus, bus valid/ready/error, reset, halt/fault y puertos de retiro.
+- `cpu.sv`: núcleo sintetizable de 38 opcodes, un ciclo por transacción de bus, IRQ precisa y WFE, bus valid/ready/error, reset, halt/fault y puertos de retiro.
 - `soc/`: ROM, RAM, UART TX, bus con lectura adelantada y sus bancos.
 - `tb_alu.sv`: barrido exhaustivo de operandos y carry-in para 6 operaciones (786.432 vectores).
 - `tb_cpu.sv`: memoria y MMIO de simulación, esperas, aserciones de estabilidad, traza verificable.
 - `tb_system.sv`: CPU en el bus del SoC; misma traza que `tb_cpu.sv`.
+- `tb_cpu_events.sv`, `tb_cpu_irq.sv`: WFE e IRQ, caso dirigido y programas aleatorios comparados con el emulador.
 - `tb_reset.sv`: reset cancela escritura no aceptada y reinicia desde HALT.
 
 Contrato del bus, estados y semántica: [microarquitectura](../docs/microarchitecture.md).
@@ -21,6 +22,8 @@ vvp alu.vvp
 iverilog -g2012 -s tb_reset -o reset.vvp rtl/alu.sv rtl/cpu.sv rtl/tb_reset.sv
 vvp reset.vvp
 python3 tests/soc_integration.py
+python3 tests/os_integration.py
+python3 tests/events_integration.py
 tests/formal.sh
 python3 benchmarks/rtl.py
 ```

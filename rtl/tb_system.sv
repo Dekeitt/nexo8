@@ -8,7 +8,7 @@ module tb_system #(
 );
     logic clk = 1'b0, rst = 1'b1;
     always #5 clk = ~clk;
-    wire valid, wr, ready, err, halted, faulted, retire, z, c, done, tx, busy;
+    wire valid, wr, ready, err, halted, faulted, retire, z, c, done, tx, busy, events;
     wire [2:0] fault_code;
     wire [15:0] addr, pc, sp, retire_pc;
     wire [7:0] wdata, rdata, a, x, retire_opcode;
@@ -19,7 +19,7 @@ module tb_system #(
     logic [15:0] held_addr;
     logic [7:0] held_data;
 
-    nexo8_cpu dut(.clk(clk), .rst(rst_cpu), .bus_valid(valid), .bus_write(wr),
+    nexo8_cpu dut(.clk(clk), .rst(rst_cpu), .event_pending(events), .bus_valid(valid), .bus_write(wr),
         .bus_addr(addr), .bus_wdata(wdata), .bus_ready(ready), .bus_error(err),
         .bus_rdata(rdata), .halted(halted), .faulted(faulted), .fault_code(fault_code),
         .retire_valid(retire), .retire_pc(retire_pc), .retire_opcode(retire_opcode),
@@ -27,7 +27,7 @@ module tb_system #(
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM), .CLK_HZ(1), .BAUD(1))
         fabric(.clk(clk), .rst(rst), .uart_rx(1'b1), .valid(valid), .wr(wr), .addr(addr),
         .wdata(wdata), .ready(ready), .error(err), .rdata(rdata), .init_done(done),
-        .uart_tx(tx), .uart_busy(busy));
+        .uart_tx(tx), .uart_busy(busy), .event_pending(events));
 
     initial begin
         if (!$value$plusargs("LIMIT=%d", max_cycles)) max_cycles = 250000;

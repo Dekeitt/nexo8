@@ -20,7 +20,7 @@ module nexo8_soc_bus #(
     output logic ready, error,
     output logic [7:0] rdata,
     output logic init_done,
-    output wire uart_tx, uart_busy
+    output wire uart_tx, uart_busy, event_pending
 );
     localparam logic [15:0] UART_TX = 16'hff00, UART_STATUS = 16'hff01;
     logic [11:0] clear_word;
@@ -32,6 +32,12 @@ module nexo8_soc_bus #(
     wire rx_available, framing, overrun;
     wire [7:0] rx_data, timer_low, timer_high;
     logic [7:0] io_data;
+    wire tick_due;
+    logic timer_pending;
+    logic [1:0] event_mask;
+    logic mask_write, timer_ack;
+    wire [1:0] event_status = {timer_pending, rx_available || framing || overrun};
+    assign event_pending = |(event_status & event_mask);
     logic [11:0] ram_addr;
     logic [1:0] ram_we;
     logic [15:0] ram_d;
@@ -56,7 +62,18 @@ module nexo8_soc_bus #(
         .data(rx_data), .framing(framing), .overrun(overrun));
     nexo8_timer #(.CLK_HZ(CLK_HZ)) timer (
         .clk(clk), .rst(rst || !init_done), .capture(timer_capture),
-        .low(timer_low), .high(timer_high));
+        .low(timer_low), .high(timer_high), .tick_due(tick_due));
+
+    // Timer events coalesce; a fresh tick wins over simultaneous W1C. RX is
+    // a level event cleared by consuming data/clearing UART errors.
+    always_ff @(posedge clk) begin
+        if (rst || !init_done) begin event_mask <= 0; timer_pending <= 0; end
+        else begin
+            if (mask_write) event_mask <= wdata[1:0];
+            if (tick_due) timer_pending <= 1;
+            else if (timer_ack) timer_pending <= 0;
+        end
+    end
 
     always_comb begin
         ready = 1'b0; error = 1'b0;
@@ -66,6 +83,7 @@ module nexo8_soc_bus #(
         ram_d = {wdata, wdata};
         tx_start = 1'b0; rx_pop = 1'b0; rx_clear = 1'b0;
         rx_flush = 1'b0; timer_capture = 1'b0;
+        mask_write = 1'b0; timer_ack = 1'b0;
         if (!rst) begin
             if (!init_done) begin
                 // Clear exactly 4096 physical words in 4096 cycles.
@@ -88,12 +106,16 @@ module nexo8_soc_bus #(
                 end else begin
                     ready = 1'b1;
                     if (wr) begin
-                        error = addr != 16'hff03;
-                        rx_clear = !error && wdata[0];
-                        rx_flush = !error && wdata[1];
+                        error = !(addr == 16'hff03 || addr == 16'hff06 ||
+                                  addr == 16'hff07);
+                        rx_clear = addr == 16'hff03 && wdata[0];
+                        rx_flush = addr == 16'hff03 && wdata[1];
+                        mask_write = addr == 16'hff06;
+                        timer_ack = addr == 16'hff07 && wdata[1];
                     end else begin
                         error = !(addr == UART_STATUS || addr == 16'hff02 ||
-                                  addr == 16'hff04 || addr == 16'hff05);
+                                  addr == 16'hff04 || addr == 16'hff05 ||
+                                  addr == 16'hff06 || addr == 16'hff07);
                         rx_pop = addr == 16'hff02;
                         timer_capture = addr == 16'hff04;
                     end
@@ -110,6 +132,8 @@ module nexo8_soc_bus #(
         3'd2: io_data = rx_data;
         3'd4: io_data = timer_low;
         3'd5: io_data = timer_high;
+        3'd6: io_data = {6'b0, event_mask};
+        3'd7: io_data = {6'b0, event_status};
         default: io_data = 8'h00;
     endcase
 

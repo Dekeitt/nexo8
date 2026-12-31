@@ -2,12 +2,15 @@
 
 // Nexo8 ISA v0.2, in-order core whose execute step overlaps the next opcode fetch.
 // The bus is never idle: without wait states an instruction takes exactly as many
-// cycles as it makes transfers. That needs no speculation, so there is nothing to
+// cycles as it makes transfers, except that interrupt entry and return each take one
+// cycle without a transfer, and WFE waits off the bus. That needs no speculation, so there is nothing to
 // flush, and no forwarding: during an opcode fetch nothing reads A, X, Z or C.
 // One outstanding memory transaction. Acceptance = valid && ready at a rising edge.
 // The address, write qualifier and write data remain stable under backpressure.
 module nexo8_cpu (
-    input  logic        clk, rst,
+    input  logic        clk, rst, event_pending,
+    output wire         sleeping,
+    output logic        irq_enabled, irq_active,
     output logic        bus_valid, bus_write,
     output logic [15:0] bus_addr,
     output logic [7:0]  bus_wdata,
@@ -33,7 +36,8 @@ module nexo8_cpu (
     typedef enum logic [3:0] {
         FETCH, IMM8, IMM16_LO, IMM16_HI,
         MEM_READ, MEM_WRITE, PUSH_A, POP_A,
-        CALL_HI, CALL_LO, RET_LO, RET_HI, STOP
+        CALL_HI, CALL_LO, RET_LO, RET_HI,
+        SLEEP, IRQ_ENTRY, IRQ_RETURN, STOP
     } state_t;
     state_t state;
     logic [7:0] opcode;
@@ -44,11 +48,19 @@ module nexo8_cpu (
     logic [15:0] instruction_pc;
     logic accepted;
     assign accepted = bus_valid && bus_ready;
+    // One non-nesting hardware shadow context. No stack memory access on entry.
+    localparam logic [15:0] IRQ_VECTOR = 16'h000f;
+    logic [15:0] saved_pc;
+    logic [7:0] saved_a, saved_x;
+    logic saved_z, saved_c;
+    logic take_irq;
+    assign take_irq = irq_enabled && event_pending; // never enabled in a handler
+    assign sleeping = state == SLEEP;
 
     // 0/1/2 = operand bytes; 3 = illegal opcode.
     function automatic logic [1:0] operand_bytes(input logic [7:0] op);
         case (op)
-            8'h00, 8'h01, 8'h14, 8'h17, 8'h18,
+            8'h00, 8'h01, 8'h02, 8'h03, 8'h04, 8'h05, 8'h14, 8'h17, 8'h18,
             8'h36, 8'h37, 8'h38: operand_bytes = 2'd0;
             8'h10, 8'h13, 8'h20, 8'h21, 8'h22,
             8'h23, 8'h24, 8'h25, 8'h26: operand_bytes = 2'd1;
@@ -152,7 +164,10 @@ module nexo8_cpu (
 
     // Bus outputs depend only on registered state. No combinational path from
     // ready/rdata/error to valid or address. Reset cancels unaccepted requests.
-    assign bus_valid = !rst && state != STOP;
+    logic off_bus;
+    assign off_bus = state == SLEEP || state == IRQ_ENTRY ||
+                     state == IRQ_RETURN || state == STOP;
+    assign bus_valid = !rst && !off_bus;
     always_comb begin
         bus_write = !rst;
         case (state)
@@ -171,7 +186,7 @@ module nexo8_cpu (
             retire_valid <= 1'b1;
             retire_pc <= (state == FETCH) ? pc : instruction_pc;
             retire_opcode <= (state == FETCH) ? bus_rdata : opcode;
-            state <= FETCH;
+            state <= take_irq ? IRQ_ENTRY : FETCH;
         end
     endtask
     task automatic raise_fault(input logic [2:0] reason);
@@ -193,6 +208,9 @@ module nexo8_cpu (
             halted <= 1'b0; faulted <= 1'b0; fault_code <= 3'd0;
             retire_valid <= 1'b0; retire_pc <= 16'h0000;
             retire_opcode <= 8'h00;
+            irq_enabled <= 1'b0; irq_active <= 1'b0;
+            saved_pc <= 16'h0000; saved_a <= 8'h00; saved_x <= 8'h00;
+            saved_z <= 1'b0; saved_c <= 1'b0;
         end else begin
             retire_valid <= 1'b0;
             executing <= 1'b0;
@@ -229,12 +247,27 @@ module nexo8_cpu (
                                 8'h38:
                                     if (stack_free[13]) raise_fault(F_UNDERFLOW);
                                     else state <= POP_A;
-                                default: begin // NOP, HLT, INX, TAX, TXA
+                                8'h05: // IRET, only valid in a handler
+                                    if (!irq_active) raise_fault(F_OPCODE);
+                                    else state <= IRQ_RETURN;
+                                default: begin // NOP, HLT, WFE, EI, DI, INX, TAX, TXA
                                     finish_instruction();
-                                    if (bus_rdata == 8'h01) begin
-                                        halted <= 1'b1;
-                                        state <= STOP;
-                                    end
+                                    case (bus_rdata)
+                                        8'h01: begin
+                                            halted <= 1'b1;
+                                            state <= STOP;
+                                        end
+                                        8'h02: state <= SLEEP;
+                                        8'h03: if (!irq_active) begin // no nesting
+                                            irq_enabled <= 1'b1;
+                                            if (event_pending) state <= IRQ_ENTRY;
+                                        end
+                                        8'h04: begin // wins over a pending request
+                                            irq_enabled <= 1'b0;
+                                            state <= FETCH;
+                                        end
+                                        default: begin end
+                                    endcase
                                     executing <= bus_rdata[4]; // INX, TAX, TXA
                                 end
                             endcase
@@ -285,7 +318,28 @@ module nexo8_cpu (
                     end
                     default: raise_fault(F_OPCODE);
                 endcase
-            end
+            end else case (state)
+                // An event wakes the core even with interrupts disabled.
+                SLEEP: if (event_pending) state <= take_irq ? IRQ_ENTRY : FETCH;
+                IRQ_ENTRY: begin
+                    // The interrupted instruction may still be executing: save
+                    // its result, not the registers it is about to update.
+                    saved_pc <= pc; saved_a <= a; saved_x <= x;
+                    saved_z <= z; saved_c <= c;
+                    pc <= IRQ_VECTOR; bus_addr <= IRQ_VECTOR;
+                    irq_enabled <= 1'b0; irq_active <= 1'b1;
+                    state <= FETCH;
+                end
+                IRQ_RETURN: begin
+                    pc <= saved_pc; bus_addr <= saved_pc;
+                    a_reg <= saved_a; x_reg <= saved_x;
+                    z_reg <= saved_z; c_reg <= saved_c;
+                    irq_enabled <= 1'b1; irq_active <= 1'b0;
+                    // One more instruction retires before another interrupt.
+                    finish_instruction();
+                end
+                default: begin end
+            endcase
         end
     end
 
@@ -303,10 +357,13 @@ module nexo8_cpu (
     end
     always_comb if (started && !rst) begin
         assert (state <= STOP);
-        if (executing) assert (state == FETCH);
+        if (executing) assert (state == FETCH || state == IRQ_ENTRY);
+        assert (!(irq_enabled && irq_active));
+        if (state == IRQ_ENTRY) assert (!irq_active);
+        if (state == IRQ_RETURN) assert (irq_active);
         assert (stack_free <= 14'h2000);
         assert (sp >= 16'h2000 && sp <= 16'h4000);
-        if (fetching) assert (bus_addr == pc);
+        if (fetching || state == SLEEP) assert (bus_addr == pc);
         if (state == IMM8) assert (operand_bytes(opcode) == 2'd1);
         if (state == IMM16_LO || state == IMM16_HI)
             assert (operand_bytes(opcode) == 2'd2);
@@ -319,7 +376,8 @@ module nexo8_cpu (
             assert (stack_free < 14'h2000 && bus_addr == sp && !bus_write);
         end
         if (state == RET_LO) assert (stack_free <= 14'h1ffe);
-        assert (bus_valid == !(halted || faulted));
+        assert ((state == STOP) == (halted || faulted));
+        assert (bus_valid == !off_bus);
         if (was_stalled)
             assert (bus_valid && bus_addr == held_addr &&
                     bus_write == held_write && bus_wdata == held_wdata);

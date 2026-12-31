@@ -6,14 +6,14 @@ module tb_bus #(
     logic clk = 0, rst = 1, valid = 0, wr = 0;
     logic [15:0] addr = 0;
     logic [7:0] wdata = 0;
-    wire ready, error, done, tx, busy;
+    wire ready, error, done, tx, busy, event_pending;
     wire [7:0] rdata;
     integer i, wait_cycles, expected_wait;
     logic [16:0] rom_next = 17'h1ffff, ram_word = 17'h1ffff; // none
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM)) dut(
         .clk(clk), .rst(rst), .uart_rx(1'b1), .valid(valid), .wr(wr), .addr(addr), .wdata(wdata),
         .ready(ready), .error(error), .rdata(rdata), .init_done(done),
-        .uart_tx(tx), .uart_busy(busy)
+        .uart_tx(tx), .uart_busy(busy), .event_pending(event_pending)
     );
     always #5 clk = ~clk;
 
@@ -90,6 +90,23 @@ module tb_bus #(
         access(0,16'h3fff,0,8'he0,0);
         access(0,16'h2000,0,8'haa,0);
 
+        // Periodic timer events exist independently of the mask. Verify W1C
+        // collision: a fresh tick must win over acknowledging the old one.
+        access(0,16'hff06,0,0,0);
+        access(0,16'hff07,0,2,0);
+        if(event_pending) $fatal(1,"masked timer woke CPU");
+        access(1,16'hff06,8'hfe,0,0);
+        access(0,16'hff06,0,2,0);
+        if(!event_pending) $fatal(1,"unmasked timer event lost");
+        wait(!dut.tick_due); wait(dut.tick_due); @(negedge clk); valid=1; wr=1; addr=16'hff07; wdata=2;
+        @(posedge clk); if(!ready || error || !dut.tick_due) $fatal(1,"bad same-edge timer ack setup");
+        #1; if(!event_pending) $fatal(1,"new tick lost to simultaneous W1C");
+        @(negedge clk); valid=0;
+        access(1,16'hff07,2,0,0);
+        access(0,16'hff07,0,0,0);
+        if(event_pending) $fatal(1,"timer ack failed");
+        access(1,16'hff06,0,0,0);
+
         // Cancel a pending memory response before the acceptance edge.
         @(negedge clk); valid = 1; wr = 0; addr = 16'h2000;
         @(posedge clk); #1;
@@ -101,9 +118,10 @@ module tb_bus #(
         if (done) $fatal(1,"reset did not restart scrub");
         @(negedge clk); #1 rst = 0;
         wait(done);
+        access(0,16'hff06,0,0,0);
         // Second full scrub; old contents must not survive reset.
         for (i=0;i<8192;i=i+1) access(0,16'h2000+i,0,0,0);
-        $display("PASS: whole RAM write/read, byte masks, map permissions and reset scrub (SPRAM=%0d)", USE_SPRAM);
+        $display("PASS: whole RAM write/read, byte masks, map permissions, event mask/W1C collision and reset scrub (SPRAM=%0d)", USE_SPRAM);
         $finish;
     end
     initial begin #2000000; $fatal(1,"bus test timeout"); end

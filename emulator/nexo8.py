@@ -13,6 +13,7 @@ STATUS = 0xFF01
 # mnemonic: (opcode, operand bytes)
 ISA = {
     "NOP": (0x00, 0), "HLT": (0x01, 0),
+    "WFE": (0x02, 0), "EI": (0x03, 0), "DI": (0x04, 0), "IRET": (0x05, 0),
     "LDI": (0x10, 1), "LDA": (0x11, 2), "STA": (0x12, 2),
     "LDX": (0x13, 1), "INX": (0x14, 0), "LDAX": (0x15, 2),
     "STAX": (0x16, 2), "TAX": (0x17, 0), "TXA": (0x18, 0),
@@ -46,6 +47,10 @@ class Bus:
         if len(self.rom) > ROM_SIZE:
             raise ValueError("ROM image exceeds 8 KiB")
         self.rom = bytes(self.rom).ljust(ROM_SIZE, b"\0")
+
+    @property
+    def event_pending(self):
+        return False
 
     def read(self, address: int) -> int:
         if 0 <= address < ROM_SIZE:
@@ -81,6 +86,18 @@ class CPU:
     c: bool = False
     halted: bool = False
     retired: int = 0
+    sleeping: bool = False
+    irq_enabled: bool = False
+    irq_active: bool = False
+    irq_scheduled: bool = False
+    shadow: tuple | None = None
+
+    def enter_irq(self):
+        self.shadow = (self.pc, self.a, self.x, self.z, self.c)
+        self.pc = 0x000f
+        self.irq_enabled = False
+        self.irq_active = True
+        self.irq_scheduled = False
 
     def fetch(self) -> int:
         value = self.bus.read(self.pc)
@@ -111,6 +128,13 @@ class CPU:
     def step(self):
         if self.halted:
             return
+        if self.sleeping:
+            if not self.bus.event_pending:
+                return
+            self.sleeping = False
+            self.irq_scheduled = self.irq_enabled and not self.irq_active
+        if self.irq_scheduled:
+            self.enter_irq()
         origin = self.pc
         opcode = self.fetch()
         if opcode not in DECODE:
@@ -125,6 +149,20 @@ class CPU:
             pass
         elif op == "HLT":
             self.halted = True
+        elif op == "WFE":
+            self.sleeping = True
+        elif op == "EI":
+            if not self.irq_active:
+                self.irq_enabled = True
+        elif op == "DI":
+            self.irq_enabled = False
+        elif op == "IRET":
+            if not self.irq_active:
+                raise Fault(f"invalid opcode {opcode:02x} at {origin:04x} (outside IRQ)")
+            self.pc, self.a, self.x, self.z, self.c = self.shadow
+            self.shadow = None
+            self.irq_active = False
+            self.irq_enabled = True
         elif op == "LDI":
             self.set_a(arg)
         elif op == "LDA":
@@ -182,6 +220,10 @@ class CPU:
         else:
             raise AssertionError(op)
         self.retired += 1
+        # Sample only at retirement, not during bus operations. IRET defers
+        # retrigger until another instruction retires, and WFE samples on wake.
+        self.irq_scheduled = (op not in ("IRET", "HLT", "WFE", "DI") and
+                              self.irq_enabled and not self.irq_active and self.bus.event_pending)
 
     def run(self, max_steps: int = 100_000):
         for _ in range(max_steps):

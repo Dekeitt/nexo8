@@ -14,7 +14,12 @@ def normalize(data):
 
 
 def main():
-    image = assemble((ROOT/"os/nexoos.asm").read_text())
+    source=(ROOT/"os/nexoos.asm").read_text()
+    image = assemble(source)
+    # One-byte change only: all addresses/firmware logic are otherwise identical.
+    assert source.count("  WFE ")==1
+    poll=assemble(source.replace("  WFE ","  NOP "))
+    assert len(poll)==len(image) and sum(a!=b for a,b in zip(poll,image))==1
     app = assemble((ROOT/"os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)
     script = (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
               b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rhalt\r")
@@ -34,14 +39,22 @@ def main():
                  f'-Ptb_os.ROM_FILE="{rom}"',f'-Ptb_os.APP_FILE="{app_file}"',
                  f"-Ptb_os.APP_LEN={len(app)}",f"-Ptb_os.USE_SPRAM={spram}",
                  *SOURCES,"rtl/soc/tb_os.sv"])
-            lines=run(["vvp",str(exe)]).splitlines()
-            actual=bytes(int(line.split()[1],16) for line in lines if line.startswith("RX "))
-            assert normalize(actual)==expected,(spram,actual,expected)
-            done=[line for line in lines if line.startswith("DONE ")]
-            assert len(done)==1
-            bc,br,cycles,retired,stack,count=map(int,done[0].split()[1:])
-            assert count==len(actual) and stack==peak
-            print(f"PASS OS SPRAM={spram}: {count} pin-level UART bytes, boot={bc} cycles, retired_at_prompt={br}, total_cycles={cycles}, retired={retired}, peak_stack={stack}B")
+            for mode,rom_image in (("WFE",image),("POLL",poll)):
+                rom.write_text(rom_text(rom_image),encoding="ascii")
+                lines=run(["vvp",str(exe)]).splitlines()
+                actual=bytes(int(line.split()[1],16) for line in lines if line.startswith("RX "))
+                assert normalize(actual)==expected,(spram,mode,actual,expected)
+                done=[line for line in lines if line.startswith("DONE ")]
+                idle=[line for line in lines if line.startswith("IDLE ")]
+                assert len(done)==len(idle)==1
+                bc,br,cycles,retired,stack,count=map(int,done[0].split()[1:])
+                window,sleep,ir,ops,wake=map(int,idle[0].split()[1:])
+                assert count==len(actual) and stack==peak and window==12000
+                if mode=="WFE": assert (sleep,ir,ops)==(12000,0,0)
+                else: assert sleep==0 and ir>0 and ops>0
+                assert 0<=wake<100, wake
+                print(f"PASS OS {mode} SPRAM={spram}: {count} pin-level UART bytes, boot={bc} cycles, retired_at_prompt={br}, total_cycles={cycles}, retired={retired}, peak_stack={stack}B")
+                print(f"BENCH {mode} SPRAM={spram}: idle_window={window}, sleeping={sleep}, retired={ir}, bus_transactions={ops}, rx_to_pop_cycles={wake}")
     print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript except independently clocked timer")
 
 

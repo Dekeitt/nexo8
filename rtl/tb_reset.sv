@@ -21,7 +21,7 @@ module tb_reset;
             default: rdata = 8'hff;
         endcase
     end
-    nexo8_cpu dut(.clk(clk), .rst(rst), .bus_valid(valid), .bus_write(wr),
+    nexo8_cpu dut(.clk(clk), .rst(rst), .event_pending(1'b0), .bus_valid(valid), .bus_write(wr),
         .bus_addr(addr), .bus_wdata(wdata), .bus_ready(ready), .bus_error(1'b0),
         .bus_rdata(rdata), .halted(halted), .faulted(faulted), .fault_code(fault_code),
         .retire_valid(retire), .retire_pc(retire_pc), .retire_opcode(retire_opcode),

@@ -12,6 +12,8 @@ module tb_os #(
     logic [55:0] tail=0;
     integer rx_count=0,prompt_count=0,ready_count=0,cycles=0,retired=0;
     integer boot_cycles=0,boot_retired=0,i,old,old_prompt;
+    integer idle_cycles=0,idle_sleep=0,idle_retired=0,idle_bus=0,wake_start=-1,wake_latency=-1;
+    logic measuring=0,measure_wake=0;
     logic [15:0] minsp=16'h4000;
     always #(T/2) clk=~clk;
     nexo8_soc #(.ROM_FILE(ROM_FILE),.USE_SPRAM(USE_SPRAM)) dut(
@@ -22,6 +24,20 @@ module tb_os #(
         if(retire_valid) retired=retired+1;
         if(init_done && dut.cpu.sp < minsp) minsp=dut.cpu.sp;
         if(faulted) $fatal(1,"OS fault %d",fault_code);
+        if(dut.sleeping && dut.bus_valid) $fatal(1,"sleeping CPU drove bus");
+        if(measuring) begin
+            idle_cycles=idle_cycles+1;
+            if(dut.sleeping) idle_sleep=idle_sleep+1;
+            if(retire_valid) idle_retired=idle_retired+1;
+            if(dut.bus_valid && dut.bus_ready) idle_bus=idle_bus+1;
+        end
+        if(measure_wake && wake_latency<0) begin
+            if(wake_start<0 && dut.fabric.rx_available) wake_start=cycles;
+            if(dut.bus_valid && dut.bus_ready && !dut.bus_write && dut.bus_addr==16'hff02) begin
+                if(wake_start<0) $fatal(1,"RX pop before available");
+                wake_latency=cycles-wake_start;
+            end
+        end
     end
     // Independently decode the external TX pin.
     initial forever begin
@@ -69,6 +85,9 @@ module tb_os #(
         $readmemh(APP_FILE,app);
         repeat(5) @(negedge clk); rst=0;
         wait(prompt_count==1);
+        repeat(256) @(negedge clk); // let prompt TX and firmware settle
+        measuring=1; repeat(12000) @(negedge clk); measuring=0;
+        measure_wake=1;
         command("run",0); command("help",0); command("info",1); command("mem",0); command("time",0);
         old_prompt=prompt_count; send_text("helx"); send_byte(8); send_text("p"); send_byte(13); wait(prompt_count>old_prompt);
         command("helpX",0);
@@ -80,6 +99,8 @@ module tb_os #(
         #1;
         if(dut.cpu.sp!==16'h4000 || minsp<16'h3f00 || faulted) $fatal(1,"stack/fault invariant");
         $display("DONE %0d %0d %0d %0d %0d %0d",boot_cycles,boot_retired,cycles,retired,16'h4000-minsp,rx_count);
+        if(wake_latency<0) $fatal(1,"no wake latency observed");
+        $display("IDLE %0d %0d %0d %0d %0d",idle_cycles,idle_sleep,idle_retired,idle_bus,wake_latency);
         $finish;
     end
     initial begin #20000000; $fatal(1,"OS timeout prompts=%d ready=%d",prompt_count,ready_count); end
