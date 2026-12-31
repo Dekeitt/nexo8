@@ -27,7 +27,8 @@ def screen(cells, scroll):
 def session(app):
     """What is typed: every command, its errors, and a program loaded and run."""
     return (b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 +
-              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rls\rsave 0 persistent\rsave 1 cfg\rcat 0\rcat 1\rls\rdel 0\rcat 0\rls\rjobs 3\rjobs 0\rhalt\r")
+              b"\rload\r\x00load\r" + bytes([len(app)]) + app + b"run\rls\rsave 0 persistent\radd 0 text\rstore hello\rcat 0\rcat hello\rls\r"
+            b"del 0\rcat 0\rrun hello\rls\rjobs 3\rjobs 0\rhalt\r")
 
 
 def main():
@@ -71,6 +72,8 @@ def main():
                 cells=[int(line[2:],16) for line in lines if line.startswith("V ")]
                 scroll=next(int(line.split()[1]) for line in lines if line.startswith("SCROLL "))
                 assert screen(cells,scroll)==picture,(spram,mode,screen(cells,scroll),picture)
+                disk=bytes(int(line[2:],16) for line in lines if line.startswith("F "))
+                assert disk==cpu.bus.fram,(spram,mode,"FRAM contents")
                 done=[line for line in lines if line.startswith("DONE ")]
                 idle=[line for line in lines if line.startswith("IDLE ")]
                 assert len(done)==len(idle)==1
@@ -82,7 +85,7 @@ def main():
                 assert 0<=wake<100, wake
                 print(f"PASS OS {mode} SPRAM={spram}: {count} pin-level UART bytes, boot={bc} cycles, retired_at_prompt={br}, total_cycles={cycles}, retired={retired}, peak_stack={stack}B")
                 print(f"BENCH {mode} SPRAM={spram}: idle_window={window}, sleeping={sleep}, retired={ir}, bus_transactions={ops}, rx_to_pop_cycles={wake}")
-    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript and screen except independently clocked timer and job counters")
+    print(f"PASS: NexoOS {len(image)}B ROM, app {len(app)}B, exact transcript, screen and FRAM except independently clocked timer and job counters")
 
 
 if __name__=="__main__":

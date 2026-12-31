@@ -6,7 +6,7 @@ from emulator.nexo8 import CPU
 from emulator.nexo8_os import MonitorBus, drive, PROMPT
 from tools.assemble import assemble
 from tools.font import source as font_source
-from tools.upload_app import upload
+from tools.upload_app import read_until, upload
 
 ROOT = Path(__file__).resolve().parents[1]
 ROM = assemble((ROOT/"os/nexoos.asm").read_text())
@@ -23,17 +23,17 @@ class MonitorTests(unittest.TestCase):
         return cpu, bytes(cpu.bus.output)
 
     def test_budget_and_abi(self):
-        self.assertLess(len(ROM), 4096)
+        self.assertLess(len(ROM), 5120)
         self.assertEqual(ROM[0:24:3], bytes([0x30])*8)
         cpu = CPU(MonitorBus(ROM))
         peak = drive(cpu, prompt=True)
-        self.assertEqual(cpu.bus.output, b"NexoOS 0.5\r\nnexo> ")
+        self.assertEqual(cpu.bus.output, b"NexoOS 0.6\r\nnexo> ")
         self.assertLessEqual(peak, 256)
 
     def test_command_console(self):
         _,out = self.execute(b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 + b"\rhalt\r")
         self.assertIn(b"ERR no app\r\n",out)
-        self.assertEqual(out.count(b"help info mem time load loadw run halt\r\n"),2)
+        self.assertEqual(out.count(b"help info mem time cls halt jobs [0-3]\r\n"),2)
         self.assertIn(b"Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB",out)
         self.assertIn(b"APP 7680B",out)
         self.assertRegex(out,rb"[0-9A-F]{4} ms \(hex, mod 65536\)")
@@ -127,7 +127,33 @@ class FakeSerial:
                 self.response.extend(b"\r\nLOADED\r\n"+PROMPT)
 
 
+class MonitorSerial:
+    """The real monitor at the other end of the cable."""
+    def __init__(self):
+        self.cpu, self.seen = CPU(MonitorBus(ROM)), 0
+    def read(self, n):
+        output = self.cpu.bus.output
+        for _ in range(100_000):
+            if len(output) >= self.seen + n:
+                break
+            self.cpu.step()
+        data = bytes(output[self.seen:self.seen + n])
+        self.seen += len(data)
+        return data
+    def write(self, data):
+        self.cpu.bus.incoming.extend(data)
+
+
 class ProtocolTests(unittest.TestCase):
+    def test_upload_and_store_in_the_monitor(self):
+        for image in (APP, APP + bytes(300)):
+            port = MonitorSerial()
+            upload(port, image, "hello")
+            port.write(b"run hello\r")
+            self.assertIn(b"\r\nHELLO APP\r\n", read_until(port, PROMPT))
+        for name in ("", "a b", "x" * 13, "\u00f1"):
+            with self.assertRaises(ValueError):
+                upload(MonitorSerial(), APP, name)
     def test_upload(self):
         port=FakeSerial(APP)
         self.assertEqual(upload(port,APP),len(APP))

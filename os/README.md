@@ -1,6 +1,6 @@
-# NexoOS 0.5 — monitor ROM y servicios cooperativos
+# NexoOS 0.6 — monitor ROM y servicios cooperativos
 
-Sistema mínimo original para la ISA Nexo8 v0.3. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Incluye dos trabajos cooperativos estáticos y almacenamiento de dos archivos. **No** es todavía un SO multitarea general, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
+Sistema mínimo original para la ISA Nexo8 v0.3. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Guarda [archivos con nombre](../docs/nexofs.md) en la FRAM y arranca programas desde ella. Incluye dos trabajos cooperativos estáticos. **No** es todavía un SO multitarea general, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
 ## Ejecutar sin FPGA
 
@@ -20,14 +20,13 @@ Crear `build/` antes si no existe. El emulador es funcional (UART sin retardos y
 | `mem` | RAM reservada, aplicación, pila y espacio libre |
 | `time` | Tiempo de actividad desde fin del scrub, milisegundos hexadecimales módulo 65536 |
 | `jobs` / `jobs 0..3` | Máscara y dos contadores de servicio en hex; 0 deshabilita; 1/2 seleccionan un trabajo; 3 ambos |
-| `save 0 texto` / `save 1 texto` | Guarda texto ASCII de 1–24 bytes en archivo fijo 0 o 1 |
-| `cat 0` / `cat 1` | Lee el último registro válido |
-| `del 0` / `del 1` | Borrado lógico mediante registro vacío, no borrado seguro |
-| `ls` | Longitudes hex por archivo; 00 = vacío |
+| `ls`, `cat`, `save`, `add`, `del` | [Archivos de texto](../docs/nexofs.md#órdenes) |
+| `store NOMBRE` | Guarda en la FRAM la aplicación cargada |
+| `run NOMBRE` | La carga de la FRAM y la ejecuta |
 | `cls` | Restaura y borra la pantalla |
 | `load` | Carga binaria con eco de lectura de RAM, 1–255 bytes |
 | `loadw` | Igual, con la longitud en 2 bytes (bajo, alto): 1–7680 |
-| `run` | CALL 2100h si se ha cargado una aplicación |
+| `run` | Ejecuta la aplicación cargada (CALL 2100h) |
 | `halt` | HLT, reiniciar placa para volver al monitor |
 
 Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, CR o LF, retroceso BS/DEL; CRLF admitido en comandos ordinarios. Una línea que alguna vez supera 31 caracteres se descarta al terminar. Errores UART se notifican y se vacía la cola. A 115200 baud, 8N1, sin control de flujo, no pegar entradas largas o continuas sin esperar respuestas.
@@ -36,10 +35,9 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (2832 B, 768 de ellos la fuente) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (4097 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
-| 2040–2046 | 7 | Rutina del cargador; libre después |
-| 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md) |
+| 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Entre órdenes las usa el monitor |
 | 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |
 | 3F00–3FFF | 256 | Reserva de pila descendente, SP inicial 4000h |
 
@@ -70,7 +68,7 @@ python3 -m pip install pyserial
 python3 tools/upload_app.py /dev/ttyUSB1 build/hello-app.bin
 ```
 
-El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco (`loadw` y dos bytes si la aplicación es mayor); envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
+El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco (`loadw` y dos bytes si la aplicación es mayor); envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Con `--store NOMBRE` la guarda además en la FRAM. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
 
 ### Serpiente
 
@@ -82,7 +80,7 @@ El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploade
 python3 tools/play.py os/apps/snake.asm --frames 60 --keys 20:w --png build/snake.png
 ```
 
-La prueba `tests/apps_integration.py` la carga por los pines de la UART en el SoC simulado, juega y compara toda la RAM de vídeo con el emulador.
+La prueba `tests/apps_integration.py` la carga por los pines de la UART en el SoC simulado, la guarda en la FRAM, reinicia, la arranca con `run`, juega y compara toda la RAM de vídeo con el emulador.
 
 [Resultados M3 inicial](../docs/m3-validation.md) y [benchmark de NexoOS 0.2 (M3.2)](../docs/m32-validation.md).
 
@@ -95,5 +93,6 @@ La prueba `tests/apps_integration.py` la carga por los pines de la UART en el So
 [Comparativa de AtomOS, FUZIX, Collapse OS y Contiki](../docs/m3-os-research.md).
 
 - [IRQ, contexto sombra y WFE](../docs/events-m3.md) implementados. Medir potencia real; ampliar el bucle de eventos a handlers cooperativos.
-- [M3.3: almacenamiento y despacho cooperativo](../docs/m33-storage.md). Ampliar trabajos a productores/consumidores reales; aprovechar los avisos de Nexo2D.
+- Multitarea: varias tareas por turnos, cada una con su pila. Hoy solo hay [dos trabajos fijos](../docs/m33-storage.md).
+- Que las aplicaciones puedan abrir [archivos](../docs/nexofs.md).
 - Medir latencia, potencia y estabilidad en FPGA física. Validar portabilidad de otros SO solo con su ISA y licencia verificadas.

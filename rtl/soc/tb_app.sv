@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
-// An application sent through the serial pin with `loadw`, run, and played. The baud
+// An application sent through the serial pin with `loadw`, stored in the FRAM, run by its
+// name after a reset, and played. The baud
 // rate is raised to 16 clocks per bit, and a frame ends every time the CPU has slept
 // for a while: the real one would take 210,000 clocks. Prints the final screen.
 module tb_app #(
@@ -72,7 +73,11 @@ module tb_app #(
         send(APP_LEN%256,1); send(APP_LEN/256,1);
         for(i=0;i<APP_LEN;i=i+1) send(app[i],1);
         $display("LOAD %0d",cycles-since);
-        prompt; text("run"); send(13,0);
+        prompt; text("store app"); send(13,0); since=cycles;
+        prompt; $display("STORE %0d",cycles-since);
+        rst=1; tail=0; repeat(5) @(negedge clk); rst=0;
+        prompt; text("run app"); send(13,0); since=cycles;
+        wait(dut.cpu.pc==16'h2100); $display("RUN %0d",cycles-since);
         settle;
         for(i=0;i<FRAMES;i=i+1) begin
             if(keys[i]!=0) begin send(keys[i],0); settle; end

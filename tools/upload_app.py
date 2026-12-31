@@ -31,7 +31,10 @@ def read_until(port, marker, timeout=5.0, limit=4096):
     raise TimeoutError(f"serial marker {marker!r} missing; reset device before retry")
 
 
-def upload(port, image):
+def upload(port, image, name=None):
+    """Load, and with a name store too, so that `run NAME` finds it after a reset."""
+    if name is not None and not (1 <= len(name) <= 12 and name.isascii() and name.isprintable() and " " not in name):
+        raise ValueError("a file name is 1 to 12 printable characters without spaces")
     if not 1 <= len(image) <= MAX_SIZE:
         raise ValueError(f"application must be 1..{MAX_SIZE} bytes")
     small = len(image) <= 255  # `load` also exists in older monitors
@@ -50,6 +53,15 @@ def upload(port, image):
     response = read_until(port, PROMPT)
     if response != b"\r\nLOADED\r\n" + PROMPT:
         raise IOError(f"unexpected loader response: {response!r}")
+    if name is not None:
+        command = b"store " + name.encode()
+        for value in command + b"\r":
+            port.write(bytes([value]))
+            if value != 13 and read_exact(port, 1) != bytes([value]):
+                raise IOError("command echo mismatch: check with ls")
+        response = read_until(port, PROMPT)
+        if response != b"\r\nOK\r\n" + PROMPT:
+            raise IOError(f"not stored: {response!r}")
     return len(image)
 
 
@@ -57,6 +69,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", help="device serial port")
     parser.add_argument("image", type=Path)
+    parser.add_argument("--store", metavar="NAME", help="store it in the FRAM too, for `run NAME`")
     args = parser.parse_args()
     image = args.image.read_bytes()
     if not 1 <= len(image) <= MAX_SIZE:
@@ -68,8 +81,8 @@ def main():
     with serial.Serial(args.port, 115200, timeout=0.1, write_timeout=2,
                        xonxoff=False, rtscts=False, dsrdtr=False) as port:
         print("Waiting for fresh NexoOS prompt. Reset board if needed.")
-        n = upload(port, image)
-        print(f"Verified {n} bytes. Execute 'run' from monitor only if trusted.")
+        n = upload(port, image, args.store)
+        print(f"Verified {n} bytes. Execute 'run{' ' + args.store if args.store else ''}' from monitor only if trusted.")
 
 
 if __name__ == "__main__":

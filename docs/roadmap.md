@@ -7,7 +7,7 @@
 | M2 (digital validado) | SoC FPGA: ROM, SRAM, UART | [CI, bitstream, recursos y timing completados](m2-validation.md); ejecución en placa de desarrollo pendiente |
 | M3 (monitor implementado) | NexoOS y herramientas | [Prompt, ABI, carga/ejecución y presupuesto validados](m3-validation.md); [IRQ/WFE](events-m3.md) implementadas; scheduler general y prueba física pendientes |
 | M3+ ✅ | CPU sin ciclos muertos, lectura adelantada en el SoC, densidad con código real | Mismas trazas y menos ciclos que M3.2: [medidas](m1-optimization.md) |
-| M3.3 | NexoOS 0.3, despacho cooperativo y FRAM | [Contrato y pruebas](m33-storage.md): dos trabajos estáticos, dos archivos con CRC y commit final; prueba física pendiente |
+| M3.3 | NexoOS 0.3, despacho cooperativo y FRAM | [Contrato y pruebas](m33-storage.md): dos trabajos estáticos. [NexoFS 1](nexofs.md) (NexoOS 0.6): archivos con nombre, programas desde la FRAM y resistencia a cortes. Prueba física y multitarea pendientes |
 | M4 (digital validado) | [Nexo2D](gpu-m4.md): GPU 2D, DMA, vídeo y consola de NexoOS | Imagen idéntica al modelo hasta los pines, esperas acotadas y mejora medida; prueba en placa pendiente |
 | M5 (esquemático) | [PCB personalizada](../hardware/pcb/README.md) | Esquemático, ERC, BOM, alimentación y reloj hechos en borrador; faltan revisión, trazado, DRC, arranque y mediciones |
 | M6 (estudio previo) | [ASIC exploratorio](m6-asic.md): CPU colocada y conectada en SKY130; memorias, opciones y precios | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |

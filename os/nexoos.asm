@@ -1,4 +1,4 @@
-; NexoOS 0.5, original bare-metal ROM monitor. Keep the ABI entries fixed.
+; NexoOS 0.6, original bare-metal ROM monitor. Keep the ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
@@ -10,6 +10,7 @@
 .compact           ; the vectors above are 3 bytes each, the rest may take short forms
 boot:
   CALL cls
+  CALL fs_mount
   LDX banner - text1
   CALL print1
 prompt:
@@ -100,6 +101,8 @@ rx_error:
 dispatch:
   TXA
   STA length
+  LDI 0
+  STAX 0x2000          ; the line ends in 0, whatever the last one left
   LDX 0
 entry:
   LDI 0
@@ -187,21 +190,33 @@ commands:
   .byte 0
   .word jobs_set
   .byte 255
-  .ascii "save "
+  .ascii "run "
   .byte 0
-  .word save_parse
-  .byte 5
+  .word run_file
+  .byte 255
   .ascii "cat "
   .byte 0
-  .word cat_parse
-  .byte 5
+  .word cat_file
+  .byte 255
   .ascii "del "
   .byte 0
-  .word del_parse
+  .word del_file
+  .byte 255
+  .ascii "save "
+  .byte 0
+  .word save_text
+  .byte 255
+  .ascii "add "
+  .byte 0
+  .word add_text
+  .byte 255
+  .ascii "store "
+  .byte 0
+  .word store_app
   .byte 2
   .ascii "ls"
   .byte 0
-  .word fs_ls
+  .word list_files
   .byte 3
   .ascii "cls"
   .byte 0
@@ -216,8 +231,8 @@ bad_command:
   CALL print1
   JMP prompt
 do_help:
-  LDX help_text - text0
-  CALL print0
+  LDX 0
+  CALL print2
   JMP prompt
 do_info:
   LDX info_text - text0
@@ -266,15 +281,12 @@ load_length:
   JNZ bad_load
   LDA 0x2021
   JNZ bad_load
-load_copier:          ; there are no pointers: the store is a routine in RAM whose
-  LDX 0               ; page is patched
-load_copy:
-  LDAX copier
-  STAX store
-  INX
-  TXA
-  CMP 7
-  JNZ load_copy
+load_copier:
+  LDA 0x2021
+  STA app0
+  LDA left1
+  STA app1
+  CALL store_reset
   LDX 0
 load_loop:
   CALL getc
@@ -283,10 +295,7 @@ load_loop:
   CALL putc
   INX
   JNZ load_count
-  LDA store + 2
-  ADD 1
-  STA store + 2
-  STA store + 5
+  CALL store_page
 load_count:
   LDA 0x2021
   JNZ load_low
@@ -304,6 +313,24 @@ load_low:
   LDX loaded_text - text1
   CALL print1
   JMP prompt
+; There are no pointers: a routine in RAM stores A at 2100 + X, or from its second
+; instruction loads it, and these two change its page. The first clobbers X.
+store_reset:
+  LDX 6
+store_copy:
+  LDAX copier
+  STAX store
+  TXA
+  SUB 1
+  TAX
+  JC store_copy
+  RET
+store_page:
+  LDA store + 2
+  ADD 1
+  STA store + 2
+  STA store + 5
+  RET
 copier:
   STAX 0x2100
   LDAX 0x2100
@@ -519,7 +546,7 @@ hex_hi_done:
 digits:
   .ascii "0123456789ABCDEF"
 
-; Messages, printed by offset. X only reaches 256 bytes, hence two tables.
+; Messages, printed by offset. X only reaches 256 bytes, hence three tables.
 print0_loop:
   CALL putc
   INX
@@ -534,12 +561,21 @@ print1:
   LDAX text1
   JNZ print1_loop
   RET
-text0:
+print2_loop:
+  CALL putc
+  INX
+print2:
+  LDAX help_text
+  JNZ print2_loop
+  RET
 help_text:
-  .ascii "help info mem time load loadw run halt\r\njobs [0-3] | save 0/1 text | cat 0/1\r\ndel 0/1 | ls | cls\r\n"
+  .ascii "help info mem time cls halt jobs [0-3]\r\n"
+  .ascii "ls | cat del FILE | save add FILE text\r\n"
+  .ascii "load loadw run | run store FILE\r\n"
   .byte 0
+text0:
 info_text:
-  .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\nVIDEO 32KiB\r\n"
+  .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\nVIDEO 32KiB; FILES 31KiB\r\n"
   .byte 0
 mem_text:
   .ascii "SYS 64B VARS 192B APP 7680B STACK 256B\r\n"
@@ -554,8 +590,14 @@ err_rx:
   .ascii "ERR RX; retry\r\n"
   .byte 0
 text1:
-missing_text:
-  .ascii "ERR empty\r\n"
+err_file:
+  .ascii "ERR no file\r\n"
+  .byte 0
+err_type:
+  .ascii "ERR type\r\n"
+  .byte 0
+err_full:
+  .ascii "ERR full\r\n"
   .byte 0
 err_cmd:
   .ascii "ERR command\r\n"
@@ -564,7 +606,7 @@ storage_error:
   .ascii "ERR storage\r\n"
   .byte 0
 banner:
-  .ascii "NexoOS 0.5\r\n"
+  .ascii "NexoOS 0.6\r\n"
   .byte 0
 err_load:
   .ascii "ERR length\r\n"
@@ -584,6 +626,9 @@ prompt_text:
 halt_text:
   .ascii "HALT\r\n"
   .byte 0
+free_text:
+  .ascii "FREE "
+  .byte 0
 saved_text:
   .ascii "OK\r\n"
   .byte 0
@@ -592,19 +637,21 @@ saved_text:
 jobmask = 0x2024
 job0 = 0x2025
 job1 = 0x2026
-slot = 0x2027
-active = 0x2028
-agen = 0x2029
-alen = 0x202a
-candidate = 0x202b
-cgen = 0x202c
-clen = 0x202d
-crc = 0x202e
-crc_bits = 0x202f
-target = 0x2031
-newgen = 0x2032
-newlen = 0x2033
-newcrc = 0x2034
+; Files. A slot is its page (0..3) plus 64 times its place in it.
+here = 0x2027          ; slot being used
+found = 0x2028         ; slot of the file named in the line, 255 if none
+spare = 0x2029         ; a free slot, 255 if none
+crc0 = 0x202a
+crc1 = 0x202b
+crc_x = 0x202c
+temp = 0x202d
+index = 0x202e         ; X, while it does something else
+text_at = 0x202f       ; where the text after the name starts
+mode = 0x2030          ; scan: 1 prints. put: 1 appends
+left0 = 0x2031         ; bytes to go; the high one is left1
+kind = 0x2032
+at0 = 0x2033           ; place in the file being read
+at1 = 0x2034
 ; Text screen: next cell, row on screen, scroll, character in putc.
 vcur = 0x2035
 vcur1 = 0x2036
@@ -616,9 +663,13 @@ length = 0x203a
 line_at = 0x203b
 table_at = 0x203c
 wanted = 0x203d
-; Loader: high byte of the remaining length, and its routine in RAM (7 bytes).
-left1 = 0x203e
-store = 0x2040
+left1 = 0x203e         ; high byte of the length left to load or copy
+app0 = 0x203f          ; length of the application loaded
+; From here to 20FF is also the application's: only valid between commands.
+app1 = 0x2040
+store = 0x2041         ; routine of 7 bytes
+node = 0x2048          ; directory entry, 51 bytes
+used = 0x2080          ; one byte per block, not 0 if taken
 fram_lo = 0xff08
 fram_hi = 0xff09
 fram_io = 0xff0a
@@ -677,299 +728,694 @@ jobs_show:
   CALL newline
   JMP prompt
 
-; Files 0 and 1 occupy 64 bytes each. Two 32-byte banks per file.
-; Bank: A5 commit marker, generation, length (0=tombstone, 1..24),
-; ASCII payload, CRC-8/ATM over generation + length + payload.
-; Scan both banks for each operation; no RAM cache or format required.
-save_parse:
-  LDA 0x2006
-  CMP 32
-  JNZ bad_command
+; NexoFS 1. FRAM in 128 blocks of 256 bytes; the first four hold 16 slots of 64:
+;   0 marker: N valid, C valid but the slot it replaces is still there, else free
+;   1 slot it replaces, 255 if none     2 type: T text, P program
+;   3 name, 12 bytes filled with 0      15 length, low byte first
+;   17 blocks, 30 bytes                 47 CRC of the data, high byte first
+;   49 CRC of bytes 1 to 48, high byte first
+; A change writes free blocks and a free slot, then one byte makes it valid: the old
+; file is whole until then. Routines return C=1, or C=0 and in A the message.
+
+save_text:
+  LDI 0
+  JMP put_text
+add_text:
+  LDI 1
+put_text:
+  STA mode
+  CALL fs_name
+  JNC fs_fail
   LDA length
-  SUB 7
+  SUBM text_at
   JNC bad_command
   JZ bad_command
-  STA newlen
-  LDA 0x2005
-  CALL fs_slot
-  JNC bad_command
-  JMP fs_write
-cat_parse:
-  LDA 0x2004
-  CALL fs_slot
-  JNC bad_command
-  CALL fs_find
-  LDA alen
-  JZ fs_missing
-  LDA active
-  ADD 3
-  CALL fs_seek
+  ADD 2                ; the text and CR LF
+  STA left0
+  LDI 0
+  STA left1
+  LDA length
+  TAX
+  LDI 13
+  STAX 0x2000
+  LDI 10
+  STAX 0x2001
+  CALL store_reset
+  LDA text_at
+  STA store + 4
+  LDI 0x20
+  STA store + 5
+  LDI 84
+  JMP fs_put
+store_app:
+  LDI 0
+  STA mode
+  CALL fs_name
+  JNC fs_fail
+  CALL fs_alone
+  JNC fs_fail
+  LDA 0x2023
+  JZ no_app
+  LDA app0
+  STA left0
+  LDA app1
+  STA left1
+  CALL store_reset
+  LDI 80
+  JMP fs_put
+
+run_file:
+  CALL fs_open
+  JNC fs_fail
+  LDA node + 2
+  CMP 80
+  JNZ fs_type
+  LDI 0
+  STA 0x2023
+  CALL store_reset
+  CALL fs_rewind
   LDX 0
-fs_cat_loop:
-  LDA fram_io
-  CALL putc
+run_loop:
+  CALL fs_read
+  JNC run_loaded
+  CALL store
   INX
-  TXA
-  CMPM alen
-  JNC fs_cat_loop
-  CALL newline
+  JNZ run_loop
+  CALL store_page
+  JMP run_loop
+run_loaded:
+  CALL fs_check
+  JNZ fs_broken
+  LDA node + 15
+  STA app0
+  LDA node + 16
+  STA app1
+  LDI 1
+  STA 0x2023
+  JMP do_run
+cat_file:
+  CALL fs_open
+  JNC fs_fail
+  LDA node + 2
+  CMP 84
+  JNZ fs_type
+  CALL fs_rewind
+cat_loop:
+  CALL fs_read
+  JNC cat_end
+  CALL putc
+  JMP cat_loop
+cat_end:
+  CALL fs_check
+  JNZ fs_broken
   JMP prompt
-del_parse:
-  LDA 0x2004
-  CALL fs_slot
-  JNC bad_command
+del_file:
+  CALL fs_open
+  JNC fs_fail
   LDI 0
-  STA newlen
-  JMP fs_write
-fs_missing:
-  LDX missing_text - text1
-  CALL print1
-  JMP prompt
-
-fs_slot:
-  CMP 48
-  JZ fs_slot0
-  CMP 49
-  JNZ fs_badslot
-  LDI 64
-  JMP fs_slot_ok
-fs_slot0:
-  LDI 0
-fs_slot_ok:
-  STA slot
-  CMP 0
-  RET
-fs_badslot:
-  LDI 0
-  CMP 1
-  RET
-
-fs_ls:
-  LDI 0
-  STA slot
-  CALL fs_find
-  LDI 48
-  CALL putc
-  LDI 58
-  CALL putc
-  LDA alen
-  CALL hexbyte
-  LDI 32
-  CALL putc
-  LDI 64
-  STA slot
-  CALL fs_find
-  LDI 49
-  CALL putc
-  LDI 58
-  CALL putc
-  LDA alen
-  CALL hexbyte
-  CALL newline
-  JMP prompt
-
-fs_seek:               ; A = byte offset in first 128B of FRAM
-  STA fram_lo
-  LDI 0
-  STA fram_hi
-  RET
-
-fs_find:
-  LDI 255
-  STA active
-  LDI 0
-  STA alen
-  STA agen
-  LDA slot
-  STA candidate
-  CALL fs_consider
-  LDA slot
-  ADD 32
-  STA candidate
-  CALL fs_consider
-  RET
-fs_consider:
-  CALL fs_validate
-  JNC fs_consider_done
-  LDA active
-  CMP 255
-  JZ fs_choose
-  LDA cgen
-  SUBM agen
-  JZ fs_consider_done
-  CMP 128
-  JC fs_consider_done
-fs_choose:
-  LDA candidate
-  STA active
-  LDA cgen
-  STA agen
-  LDA clen
-  STA alen
-fs_consider_done:
-  RET
-
-fs_validate:
-  LDA candidate
-  CALL fs_seek
-  LDA fram_io
-  CMP 0xa5
-  JNZ fs_invalid
-fs_body:               ; pointer at generation, even for an uncommitted bank
-  LDI 0
-  STA crc
-  LDA fram_io
-  STA cgen
-  CALL crc_add
-  LDA fram_io
-  STA clen
-  CMP 25
-  JC fs_invalid
-  LDA clen
-  CALL crc_add
-  LDX 0
-fs_read_loop:
-  TXA
-  CMPM clen
-  JC fs_read_crc
-  LDA fram_io
-  CALL crc_add
-  INX
-  JMP fs_read_loop
-fs_read_crc:
-  LDA fram_io
-  CMPM crc
-  JNZ fs_invalid
-  CMP 0
-  RET
-fs_invalid:
-  LDI 0
-  CMP 1
-  RET
-
-crc_add:               ; CRC-8/ATM (poly 07, init 00, no reflection)
-  XORM crc
-  STA crc
-  LDI 8
-  STA crc_bits
-crc_loop:
-  LDA crc
-  ADDM crc
-  JNC crc_store
-  XOR 7
-crc_store:
-  STA crc
-  LDA crc_bits
-  SUB 1
-  STA crc_bits
-  JNZ crc_loop
-  RET
-
-fs_write:
-  CALL fs_find
-  LDA active
-  CMP 255
-  JNZ fs_has_active
-  LDA slot
-  STA target
-  LDI 0
-  JMP fs_next_gen
-fs_has_active:
-  XOR 32
-  STA target
-  LDA agen
-  ADD 1
-fs_next_gen:
-  STA newgen
-  LDA target
-  CALL fs_seek
-  LDI 0
-  STA fram_io          ; invalidate target first, leave active untouched
-  LDA target
-  CALL fs_seek
-  LDA fram_io
-  CMP 0
-  JNZ fs_io_error
-  LDI 0
-  STA crc
-  LDA newgen
-  STA fram_io
-  CALL crc_add
-  LDA newlen
-  STA fram_io
-  CALL crc_add
-  LDX 0
-fs_write_loop:
-  TXA
-  CMPM newlen
-  JC fs_write_crc
-  LDAX 0x2007
-  STA fram_io
-  CALL crc_add
-  INX
-  JMP fs_write_loop
-fs_write_crc:
-  LDA crc
-  STA newcrc
-  STA fram_io
-  LDA target
-  ADD 1
-  CALL fs_seek
-  CALL fs_body         ; read-back before commit
-  JNC fs_io_error
-  CALL fs_compare
-  JNC fs_io_error
-  LDA target
-  ADD 3
-  CALL fs_seek
-  LDX 0
-fs_exact_loop:
-  TXA
-  CMPM newlen
-  JC fs_commit
-  LDAX 0x2007
-  CMPM fram_io
-  JNZ fs_io_error
-  INX
-  JMP fs_exact_loop
-fs_commit:
-  LDA target
-  CALL fs_seek
-  LDI 0xa5
-  STA fram_io          ; single commit byte, written last
-  LDA target
-  STA candidate
-  CALL fs_validate
-  JNC fs_io_error
-  CALL fs_compare
-  JNC fs_io_error
+  CALL node_mark
+  JNZ fs_broken
+fs_ok:
   LDX saved_text - text1
   CALL print1
   JMP prompt
-fs_compare:
-  LDA cgen
-  CMPM newgen
-  JNZ fs_invalid
-  LDA clen
-  CMPM newlen
-  JNZ fs_invalid
-  LDA crc
-  CMPM newcrc
-  JNZ fs_invalid
-  CMP 0
-  RET
-fs_io_error:
+list_files:
+  LDI 1
+  STA mode
+  CALL fs_scan
+  LDX free_text - text1
+  CALL print1
+  LDI 0
+  STA temp
+  LDX 4
+list_count:
+  LDAX used
+  JNZ list_taken
+  LDA temp
+  ADD 1
+  STA temp
+list_taken:
+  INX
+  TXA
+  CMP 128
+  JNZ list_count
+  LDA temp
+  CALL hexbyte
+  LDI 0
+  CALL hexbyte
+  CALL newline
+  JMP prompt
+
+fs_type:
+  LDX err_type - text1
+  JMP fs_print
+fs_full:
+  LDX err_full - text1
+  JMP fs_print
+fs_broken:
   LDX storage_error - text1
+  JMP fs_print
+fs_fail:
+  TAX
+fs_print:
   CALL print1
   JMP prompt
 
+; Write the file: A = type, bytes left0/1 taken from the routine `store`.
+fs_put:
+  STA kind
+  LDA mode
+  PUSH
+  LDI 0
+  STA mode
+  CALL fs_scan
+  POP
+  STA mode
+  LDA spare
+  CMP 255
+  JZ fs_full
+  LDA mode
+  JZ put_new
+  LDA found
+  CMP 255
+  JZ put_new
+  STA here             ; append: go on from the entry there is
+  CALL node_read
+  JNC fs_broken
+  LDA node + 2
+  CMP 84
+  JNZ fs_type
+  LDA node + 15
+  STA fram_lo
+  LDA node + 16
+  TAX
+  LDAX node + 17
+  STA fram_hi
+  JMP put_start
+put_new:
+  LDX 0
+put_clear:
+  LDI 0
+  STAX node
+  INX
+  TXA
+  CMP 51
+  JNZ put_clear
+  LDX 0
+put_name:
+  LDAX 0x2000
+  JZ put_named
+  STAX node + 3
+  INX
+  JMP put_name
+put_named:
+  LDA kind
+  STA node + 2
+  LDI 255
+  STA node + 47
+  STA node + 48
+put_start:
+  LDA found
+  STA node + 1
+  LDA spare
+  STA here
+  LDA node + 47
+  STA crc1
+  LDA node + 48
+  STA crc0
+  LDX 0
+put_loop:
+  LDA node + 15
+  JNZ put_byte
+  CALL fs_block        ; at the start of a block
+  JNC fs_full
+put_byte:
+  CALL store + 3
+  STA fram_io
+  CALL crc_add
+  INX
+  JNZ put_count
+  CALL store_page
+put_count:
+  LDA node + 15
+  ADD 1
+  STA node + 15
+  LDA node + 16
+  ADC 0
+  STA node + 16
+  LDA left0
+  JNZ put_low
+  LDA left1
+  SUB 1
+  STA left1
+put_low:
+  LDA left0
+  SUB 1
+  STA left0
+  ORM left1
+  JNZ put_loop
+  LDA crc1
+  STA node + 47
+  LDA crc0
+  STA node + 48
+  CALL fs_rewind       ; read it all back
+put_verify:
+  CALL fs_read
+  JC put_verify
+  CALL fs_check
+  JNZ fs_broken
+  CALL crc_start
+  LDX 1
+put_crc:
+  LDAX node
+  CALL crc_add
+  INX
+  TXA
+  CMP 49
+  JNZ put_crc
+  LDA crc1
+  STA node + 49
+  LDA crc0
+  STA node + 50
+  LDI 0
+  CALL node_mark
+  JNZ fs_broken
+  LDI 1
+  CALL node_seek
+  LDX 1
+put_node:
+  LDAX node
+  STA fram_io
+  INX
+  TXA
+  CMP 51
+  JNZ put_node
+  LDI 1
+  CALL node_seek
+  LDX 1
+put_compare:
+  LDAX node
+  CMPM fram_io
+  JNZ fs_broken
+  INX
+  TXA
+  CMP 51
+  JNZ put_compare
+  LDI 67
+  CALL node_mark       ; from this byte on, the new file is the good one
+  JNZ put_undo
+  CALL node_settle
+  JNZ fs_broken
+  JMP fs_ok
+put_undo:
+  LDI 0
+  CALL node_mark
+  JMP fs_broken
 
+; Take a free block for the file and point the FRAM at it. Preserves X.
+fs_block:
+  LDA node + 16
+  CMP 30
+  JC block_none
+  TXA
+  STA index
+  LDX 4
+block_search:
+  LDAX used
+  JZ block_take
+  INX
+  TXA
+  CMP 128
+  JNZ block_search
+block_none:
+  LDI 0
+  CMP 1
+  RET
+block_take:
+  LDI 1
+  STAX used
+  TXA
+  STA fram_hi
+  STA temp
+  LDA node + 16
+  TAX
+  LDA temp
+  STAX node + 17
+  LDA index
+  TAX
+  LDI 0
+  STA fram_lo
+  CMP 0
+  RET
 
+; The line is "command NAME rest". Leave "NAME", 0, "rest" at its start.
+fs_name:
+  LDA 0x2000
+  STA temp
+  LDX 0
+name_shift:
+  LDAX 0x2001
+  STAX 0x2000
+  INX
+  TXA
+  CMP 31
+  JNZ name_shift
+  LDA length
+  SUB 1
+  STA length
+  LDA temp
+  CMP 32
+  JNZ fs_name
+  LDX 0
+name_end:
+  LDAX 0x2000
+  JZ name_found
+  CMP 32
+  JZ name_found
+  INX
+  JMP name_end
+name_found:
+  LDI 0
+  STAX 0x2000
+  TXA
+  JZ name_bad
+  CMP 13
+  JC name_bad
+  ADD 1
+  STA text_at
+  CMP 0
+  RET
+name_bad:
+  LDI err_cmd - text1
+  CMP 255
+  RET
+fs_alone:              ; nothing may follow the name
+  LDA text_at
+  SUB 1
+  CMPM length
+  JNZ name_bad
+  CMP 0
+  RET
+
+; Read the entry of the file named in the line.
+fs_open:
+  CALL fs_name
+  JNC open_done
+  CALL fs_alone
+  JNC open_done
+  LDI 0
+  STA mode
+  CALL fs_scan
+  LDA found
+  CMP 255
+  JZ open_missing
+  STA here
+  CALL node_read
+  JC open_done
+  LDI storage_error - text1
+  CMP 255
+open_done:
+  RET
+open_missing:
+  LDI err_file - text1
+  CMP 255
+  RET
+
+; Visit every slot: which blocks are taken, a free slot, the file of the line.
+fs_scan:
+  LDI 255
+  STA found
+  STA spare
+  LDX 0
+scan_clear:
+  LDI 0
+  STAX used
+  INX
+  TXA
+  CMP 128
+  JNZ scan_clear
+  LDI 0
+scan_loop:
+  STA here
+  CALL node_read
+  JC scan_valid
+  LDA here
+  STA spare
+  JMP scan_next
+scan_valid:
+  LDX 0
+scan_mark:
+  TXA
+  STA index
+  LDAX node + 17
+  JZ scan_marked
+  TAX
+  LDI 1
+  STAX used
+  LDA index
+  TAX
+  INX
+  TXA
+  CMP 30
+  JNZ scan_mark
+scan_marked:
+  LDX 0
+  LDA mode
+  JNZ scan_print
+scan_match:
+  LDAX node + 3
+  STA temp
+  LDAX 0x2000
+  CMPM temp
+  JNZ scan_next
+  INX
+  CMP 0
+  JZ scan_found
+  TXA
+  CMP 12
+  JNZ scan_match
+scan_found:
+  LDA here
+  STA found
+scan_next:
+  CALL next_slot
+  JNZ scan_loop
+  RET
+scan_print:
+  LDAX node + 3
+  JNZ scan_letter
+  LDI 32
+scan_letter:
+  CALL putc
+  INX
+  TXA
+  CMP 12
+  JNZ scan_print
+  LDI 32
+  CALL putc
+  LDA node + 2
+  CALL putc
+  LDI 32
+  CALL putc
+  LDA node + 16
+  CALL hexbyte
+  LDA node + 15
+  CALL hexbyte
+  CALL newline
+  JMP scan_next
+next_slot:             ; Z=1 after the last one
+  LDA here
+  ADD 64
+  ADC 0
+  CMP 4
+  RET
+
+; At boot: finish the replacement that a power cut may have left half done.
+fs_mount:
+  LDI 0
+mount_loop:
+  STA here
+  LDI 0
+  CALL node_seek
+  LDA fram_io
+  CMP 67
+  JNZ mount_next
+  CALL node_body
+  JNC mount_next
+  LDA here
+  STA spare
+  CALL node_settle
+mount_next:
+  CALL next_slot
+  JNZ mount_loop
+  RET
+; The new entry is in `spare`: free the one it replaces, then mark it N. Z=1 if right.
+node_settle:
+  LDA node + 1
+  CMP 255
+  JZ settle_new
+  STA here
+  LDI 0
+  CALL node_mark
+settle_new:
+  LDA spare
+  STA here
+  LDI 78
+; Write the marker A of slot `here` and read it back: Z=1 if it is there.
+node_mark:
+  PUSH
+  LDI 0
+  CALL node_seek
+  POP
+  STA fram_io
+  STA index
+  LDI 0
+  CALL node_seek
+  LDA fram_io
+  CMPM index
+  RET
+node_seek:             ; A = byte of slot `here`
+  STA temp
+  LDA here
+  AND 3
+  STA fram_hi
+  LDA here
+  AND 0xc0
+  ORM temp
+  STA fram_lo
+  RET
+node_read:             ; slot `here` to node: C=1 if it is valid
+  LDI 0
+  CALL node_seek
+  LDA fram_io
+  CMP 78
+  JNZ node_bad
+node_body:
+  CALL crc_start
+  LDX 1
+node_loop:
+  LDA fram_io
+  STAX node
+  CALL crc_add
+  INX
+  TXA
+  CMP 51
+  JNZ node_loop
+  LDA crc0             ; 0 after its own CRC
+  ORM crc1
+  JNZ node_bad
+  CMP 0
+  RET
+node_bad:
+  LDI 0
+  CMP 1
+  RET
+
+; Read the file of node from its start.
+fs_rewind:
+  LDI 0
+  STA at0
+  STA at1
+crc_start:
+  LDI 255
+  STA crc0
+  STA crc1
+  RET
+fs_read:               ; A = next byte and C=1, or C=0 at the end. Preserves X
+  LDA at0
+  CMPM node + 15
+  JNZ read_more
+  LDA at1
+  CMPM node + 16
+  JZ node_bad
+read_more:
+  LDA at0
+  JNZ read_byte
+  STA fram_lo
+  TXA
+  STA index
+  LDA at1
+  TAX
+  LDAX node + 17
+  STA fram_hi
+  LDA index
+  TAX
+read_byte:
+  LDA at0
+  ADD 1
+  STA at0
+  LDA at1
+  ADC 0
+  STA at1
+  LDA fram_io
+  STA temp
+  CALL crc_add
+  LDA temp
+  CMP 0
+  RET
+fs_check:              ; Z=1 if what was read has the CRC of node
+  LDA node + 47
+  CALL crc_add
+  LDA node + 48
+  CALL crc_add
+  LDA crc0
+  ORM crc1
+  RET
+crc_add:               ; CRC-16/CCITT-FALSE. Preserves X
+  XORM crc1
+  STA crc1
+  TXA
+  STA crc_x
+  LDA crc1
+  TAX
+  LDAX crc_high
+  XORM crc0
+  STA crc1
+  LDAX crc_low
+  STA crc0
+  LDA crc_x
+  TAX
+  RET
 
 ; 16 text colours, low byte {green, blue} then red. 1 is the paper, 15 the ink.
 colours:
   .byte 0,0,19,0,162,2,170,2,34,10,42,10,82,10,170,10
   .byte 85,5,95,5,245,5,255,5,85,15,95,15,245,15,255,15
+; CRC-16 of each byte, polynomial 1021: the high halves, then the low ones.
+crc_high:
+  .byte 0,16,32,48,64,80,96,112,129,145,161,177,193,209,225,241
+  .byte 18,2,50,34,82,66,114,98,147,131,179,163,211,195,243,227
+  .byte 36,52,4,20,100,116,68,84,165,181,133,149,229,245,197,213
+  .byte 54,38,22,6,118,102,86,70,183,167,151,135,247,231,215,199
+  .byte 72,88,104,120,8,24,40,56,201,217,233,249,137,153,169,185
+  .byte 90,74,122,106,26,10,58,42,219,203,251,235,155,139,187,171
+  .byte 108,124,76,92,44,60,12,28,237,253,205,221,173,189,141,157
+  .byte 126,110,94,78,62,46,30,14,255,239,223,207,191,175,159,143
+  .byte 145,129,177,161,209,193,241,225,16,0,48,32,80,64,112,96
+  .byte 131,147,163,179,195,211,227,243,2,18,34,50,66,82,98,114
+  .byte 181,165,149,133,245,229,213,197,52,36,20,4,116,100,84,68
+  .byte 167,183,135,151,231,247,199,215,38,54,6,22,102,118,70,86
+  .byte 217,201,249,233,153,137,185,169,88,72,120,104,24,8,56,40
+  .byte 203,219,235,251,139,155,171,187,74,90,106,122,10,26,42,58
+  .byte 253,237,221,205,189,173,157,141,124,108,92,76,60,44,28,12
+  .byte 239,255,207,223,175,191,143,159,110,126,78,94,46,62,14,30
+crc_low:
+  .byte 0,33,66,99,132,165,198,231,8,41,74,107,140,173,206,239
+  .byte 49,16,115,82,181,148,247,214,57,24,123,90,189,156,255,222
+  .byte 98,67,32,1,230,199,164,133,106,75,40,9,238,207,172,141
+  .byte 83,114,17,48,215,246,149,180,91,122,25,56,223,254,157,188
+  .byte 196,229,134,167,64,97,2,35,204,237,142,175,72,105,10,43
+  .byte 245,212,183,150,113,80,51,18,253,220,191,158,121,88,59,26
+  .byte 166,135,228,197,34,3,96,65,174,143,236,205,42,11,104,73
+  .byte 151,182,213,244,19,50,81,112,159,190,221,252,27,58,89,120
+  .byte 136,169,202,235,12,45,78,111,128,161,194,227,4,37,70,103
+  .byte 185,152,251,218,61,28,127,94,177,144,243,210,53,20,119,86
+  .byte 234,203,168,137,110,79,44,13,226,195,160,129,102,71,36,5
+  .byte 219,250,153,184,95,126,29,60,211,242,145,176,87,118,21,52
+  .byte 76,109,14,47,200,233,138,171,68,101,6,39,192,225,130,163
+  .byte 125,92,63,30,249,216,187,154,117,84,55,22,241,208,179,146
+  .byte 46,15,108,77,170,139,232,201,38,7,100,69,162,131,224,193
+  .byte 31,62,93,124,155,186,217,248,23,54,85,116,147,178,209,240
 ; Generated by tools/font.py: characters 32 to 127.
 font:
   .byte 0,0,0,0,0,0,0,0,16,16,16,16,16,0,16,0
