@@ -1,4 +1,5 @@
-; Snake for NexoOS 0.5: load it with `loadw`. Keys: w a s d, q quits, r plays again.
+; Snake for NexoOS 0.8: load it with `loadw`. Keys: w a s d, q quits, r plays again.
+; The best score is kept in the file snake.hi.
 ;
 ; The board is the text map itself: a cell holds what is in it, and the program keeps
 ; only the addresses of the body, in a ring. This CPU has no pointers, so the two
@@ -6,14 +7,17 @@
 ; cell that is blank to the eye. Between frames the CPU sleeps.
 putc = 0x0003
 cls = 0x0015
+file_read = 0x001b
+file_write = 0x001e
 WALL = 1
 BODY = 2
 FOOD = 3
 FACE = 4
-ring_low = 0x2500       ; addresses of the body, by order
-ring_high = 0x2600
-DIGIT = 0x4028          ; units of the score at +4
-; Variables, in the free part of the system page.
+ring_low = 0x2600       ; addresses of the body, by order
+ring_high = 0x2700
+DIGIT = 0x4022          ; units of the score at +4
+; Variables, in the free part of the system page, which the file calls overwrite: only
+; `chance` must outlive them.
 cell = 0x2050
 cell1 = 0x2051
 ink = 0x2052
@@ -28,16 +32,27 @@ key = 0x205a
 speed = 0x205b          ; frames per step
 wait = 0x205c
 eaten = 0x205d
-chance = 0x205e
-chance1 = 0x205f
 quit = 0x2060
 grow = 0x2061
+was = 0x2062
+place = 0x2063
+shown = 0x2064
 .compact
 
   LDI 0x5a
   STA chance
   STA chance1
 start:
+  LDA request_at        ; the best score, or 000 if there is none
+  TAX
+  LDA request_at + 1
+  CALL file_read
+  JC best_ready
+  LDI 48
+  STA best
+  STA best + 1
+  STA best + 2
+best_ready:
   CALL cls
   LDX 0
 title_loop:
@@ -47,6 +62,12 @@ title_loop:
   INX
   JMP title_loop
 title_done:
+  LDA best
+  STA 0x403a
+  LDA best + 1
+  STA 0x403c
+  LDA best + 2
+  STA 0x403e
   LDX 0
 glyph_loop:             ; characters 1 to 4
   LDAX glyphs
@@ -281,6 +302,7 @@ over_loop:
   TXA
   CMP 44
   JNZ over_loop
+  CALL keep_best
   LDI 0                 ; now only a key wakes the CPU
   STA 0xfe0f
 over_wait:
@@ -294,7 +316,50 @@ over_wait:
   CMP 113
   JNZ over_wait
 leave:
+  CALL keep_best
   CALL cls
+  RET
+
+; Write the score if it is the best one.
+keep_best:
+  LDX 0
+best_compare:
+  LDAX best
+  STA was
+  CALL score_digit
+  CMPM was
+  JNC best_kept
+  JNZ best_new
+  INX
+  TXA
+  CMP 3
+  JNZ best_compare
+best_kept:
+  RET
+best_new:
+  LDX 0
+best_copy:
+  CALL score_digit
+  STAX best
+  INX
+  TXA
+  CMP 3
+  JNZ best_copy
+  LDA request_at
+  TAX
+  LDA request_at + 1
+  JMP file_write        ; if there is no room, it is not kept
+; Digit X of the score, which are two bytes apart on the screen. Preserves X.
+score_digit:
+  TXA
+  STA place
+  ADDM place
+  TAX
+  LDAX DIGIT
+  STA shown
+  LDA place
+  TAX
+  LDA shown
   RET
 
 ; A key, if there is one, sets `turn` or `quit`. It cannot turn back on itself.
@@ -428,6 +493,19 @@ get_char:
   LDA 0x4000
   RET
 
+request_at:
+  .word request
+request:
+  .ascii "snake.hi"
+  .byte 0,0,0,0,0
+  .ascii "T"
+  .word best, 5
+best:
+  .ascii "000\r\n"
+chance:
+  .byte 0
+chance1:
+  .byte 0
 keys:
   .ascii "wsadq"
 delta_low:
@@ -435,7 +513,7 @@ delta_low:
 delta_high:
   .byte 0xff,0x00,0xff,0x00
 title:
-  .ascii "SERPIENTE    PUNTOS 000    w a s d   q"
+  .ascii "SERPIENTE PUNTOS 000  RECORD 000 wasd q"
   .byte 0
 over:                   ; " FIN  r:OTRA  q:SALIR "
   .byte 32,79,70,79,73,79,78,79,32,79,32,79,114,79,58,79,79,79,84,79,82,79

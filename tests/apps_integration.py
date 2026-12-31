@@ -9,6 +9,7 @@ import tempfile
 
 from soc_integration import ROOT, SOURCES, run
 from test_apps import FACE, FOOD, MOVES, ROM, SNAKE, board, find, route
+from test_storage import files
 from tools.play import Player
 from tools.rom_image import rom_text
 
@@ -70,12 +71,15 @@ def main():
                         assert int(word, 16) == expected, (spram, hex(2 * n), word, hex(expected))
                 palette = [int(l[2:], 16) for l in [l for l in lines if l.startswith("P ")][:21]]
                 assert palette == player.gpu.palette[:21], spram
+                fram = bytes(int(l[2:], 16) for l in lines if l.startswith("F "))
+                assert files(fram) == {"app": ("P", SNAKE), "snake.hi": ("T", b"003\r\n")}, spram
                 load, store, start = (next(int(l.split()[1]) for l in lines if l.startswith(name))
                                       for name in ("LOAD ", "STORE ", "RUN "))
-                cycles, worst = next(l.split()[1:] for l in lines if l.startswith("DONE "))
+                cycles, worst, second = next(l.split()[1:] for l in lines if l.startswith("DONE "))
                 print(f"PASS snake SPRAM={spram}: {len(SNAKE)} B loaded in {load} clocks at 750 kbaud, "
                       f"stored in {store}, run by name in {start}, "
-                      f"{len(keys)} frames, busiest frame {worst} of 210,000 clocks awake")
+                      f"{len(keys)} frames, busiest frame {second} of 210,000 clocks awake, "
+                      f"and {worst} to keep the score")
 
 
 if __name__ == "__main__":

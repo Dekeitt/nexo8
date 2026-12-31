@@ -1,4 +1,4 @@
-; NexoOS 0.7, original bare-metal ROM monitor. Keep the ABI entries fixed.
+; NexoOS 0.8, original bare-metal ROM monitor. Keep the ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
@@ -8,6 +8,10 @@
   JMP schedule    ; 0012: let the other tasks run; preserves X, clobbers A/flags
   JMP cls         ; 0015: restore the text screen and clear it; clobbers A/X/flags
   JMP sleep       ; 0018: rest A milliseconds; preserves X, clobbers A/flags
+  JMP file_read   ; 001b: files, see `file_ask`. All clobber A/X/flags and 2040 to 20ff
+  JMP file_write  ; 001e
+  JMP file_append ; 0021
+  JMP file_delete ; 0024
 .compact           ; the vectors above are 3 bytes each, the rest may take short forms
 boot:
   CALL cls
@@ -17,6 +21,7 @@ boot:
 prompt:
   DI
   LDI 0
+  STA busy
   STA 0xfe0f       ; an application may have left video events on
   LDI 1
   STA 0xff06       ; and finds only those of the console
@@ -255,6 +260,8 @@ do_time:
 do_load:
   LDI 0
   STA 0x2023          ; invalidate previous application
+  LDI 1
+  STA busy
   LDX ready_text - text1
   CALL print1
   CALL getc
@@ -617,7 +624,7 @@ storage_error:
   .ascii "ERR storage\r\n"
   .byte 0
 banner:
-  .ascii "NexoOS 0.7\r\n"
+  .ascii "NexoOS 0.8\r\n"
   .byte 0
 err_load:
   .ascii "ERR length\r\n"
@@ -700,6 +707,8 @@ wake1 = 0x3f08
 stack = 0x3f0c         ; low byte of SP while it does not run
 place = 0x3f10         ; first page of its memory
 names = 0x3f14         ; 13 bytes each, from task 1, ending in 0
+name_char = 0x3f3b     ; routine of 4 bytes: character X of the name of the file sought
+busy = 0x3f3f          ; not 0 while the console loads: the files must wait
 fram_lo = 0xff08
 fram_hi = 0xff09
 fram_io = 0xff0a
@@ -1052,7 +1061,8 @@ name_offset:
 ;   17 blocks, 30 bytes                 47 CRC of the data, high byte first
 ;   49 CRC of bytes 1 to 48, high byte first
 ; A change writes free blocks and a free slot, then one byte makes it valid: the old
-; file is whole until then. Routines return C=1, or C=0 and in A the message.
+; file is whole until then. Routines return C=1, or C=0 and in A what is wrong:
+; 1 name, 2 no file, 3 type, 4 length, 5 full, 6 storage.
 
 save_text:
   LDI 0
@@ -1083,7 +1093,7 @@ put_text:
   LDI 0x20
   STA store + 5
   LDI 84
-  JMP fs_put
+  JMP put_file
 store_app:
   LDI 0
   STA mode
@@ -1099,7 +1109,10 @@ store_app:
   STA left1
   CALL store_reset
   LDI 80
-  JMP fs_put
+put_file:
+  CALL fs_put
+  JNC fs_fail
+  JMP fs_ok
 
 run_file:
   CALL fs_open
@@ -1118,19 +1131,8 @@ run_fits:
   LDI 0
   STA 0x2023
   CALL store_reset
-  CALL fs_rewind
-  LDX 0
-run_loop:
-  CALL fs_read
-  JNC run_loaded
-  CALL store
-  INX
-  JNZ run_loop
-  CALL store_page
-  JMP run_loop
-run_loaded:
-  CALL fs_check
-  JNZ fs_broken
+  CALL fs_load
+  JNC fs_fail
   LDA node + 15
   STA app0
   LDA node + 16
@@ -1157,9 +1159,8 @@ cat_end:
 del_file:
   CALL fs_open
   JNC fs_fail
-  LDI 0
-  CALL node_mark
-  JNZ fs_broken
+  CALL fs_delete
+  JNC fs_fail
 fs_ok:
   LDX saved_text - text1
   CALL print1
@@ -1193,19 +1194,157 @@ list_free:
   JMP prompt
 
 fs_type:
-  LDX err_type - text1
-  JMP fs_print
+  LDI 3
+  JMP fs_fail
 fs_full:
-  LDX err_full - text1
-  JMP fs_print
+  LDI 5
+  JMP fs_fail
 fs_broken:
-  LDX storage_error - text1
-  JMP fs_print
+  LDI 6
 fs_fail:
+  TAX
+  LDAX fs_messages
   TAX
 fs_print:
   CALL print1
   JMP prompt
+
+fs_messages:           ; by number, from 1
+  .byte 0, err_cmd - text1, err_file - text1, err_type - text1
+  .byte err_load - text1, err_full - text1, storage_error - text1
+
+; Files for programs. A = high byte, X = low byte of the address of the request:
+;   0 name, 1 to 12 characters and a 0     13 type, T or P
+;   14 address of the data                 16 length: to write, or the most to read
+; Each call does everything, so nothing is left open. They return C=1, and file_read
+; the length in A (high) and X (low); or C=0 and in A the number of the error.
+file_read:
+  CALL file_ask
+  JNC ask_done
+  CALL fs_find
+  JNC ask_done
+  LDA node + 2
+  CMPM kind
+  JNZ ask_type
+  LDA node + 16
+  CMPM left1
+  JNC read_fits
+  JNZ ask_length
+  LDA left0
+  CMPM node + 15
+  JNC ask_length
+read_fits:
+  CALL fs_load
+  JNC ask_done
+  LDA node + 15
+  TAX
+  LDA node + 16
+ask_good:
+  CMP 0
+  RET
+file_append:
+  CALL file_ask
+  JNC ask_done
+  LDI 1
+  JMP file_put
+file_write:
+  CALL file_ask
+  JNC ask_done
+  LDI 0
+file_put:
+  STA mode
+  LDA left0
+  ORM left1
+  JZ ask_length
+  LDA kind
+  JMP fs_put
+file_delete:
+  CALL ask_name
+  JNC ask_done
+  CALL fs_find
+  JNC ask_done
+fs_delete:             ; the file of node
+  LDI 0
+  CALL node_mark
+  JZ ask_good
+ask_broken:
+  LDI 6
+  JMP ask_error
+ask_type:
+  LDI 3
+  JMP ask_error
+ask_length:
+  LDI 4
+ask_error:
+  CMP 255
+ask_done:
+  RET
+
+; Take the request: its name for fs_find, the rest in kind, left0/1 and `store`.
+file_ask:
+  CALL ask_name
+  JNC ask_done
+  LDX 13
+  CALL name_char
+  STA kind
+  CMP 84
+  JZ ask_place
+  CMP 80
+  JNZ ask_type
+ask_place:
+  CALL store_reset
+  LDX 14
+  CALL name_char
+  STA store + 1
+  STA store + 4
+  INX
+  CALL name_char
+  STA store + 2
+  STA store + 5
+  INX
+  CALL name_char
+  STA left0
+  INX
+  CALL name_char
+  STA left1
+  JMP ask_good
+ask_name:
+  PUSH
+ask_wait:
+  LDA busy
+  JZ ask_free
+  LDI 1
+  CALL sleep
+  JMP ask_wait
+ask_free:
+  POP
+  CALL name_at
+  LDX 0
+ask_loop:
+  CALL name_char
+  JZ ask_named
+  CMP 33
+  JNC name_bad
+  CMP 127
+  JC name_bad
+  INX
+  TXA
+  CMP 13
+  JNZ ask_loop
+  JMP name_bad
+ask_named:
+  TXA
+  JZ name_bad
+  JMP ask_good
+name_at:               ; the name is at A * 256 + X
+  STA name_char + 2
+  TXA
+  STA name_char + 1
+  LDA copier + 3
+  STA name_char
+  LDA copier + 6
+  STA name_char + 3
+  RET
 
 ; Write the file: A = type, bytes left0/1 taken from the routine `store`.
 fs_put:
@@ -1219,7 +1358,7 @@ fs_put:
   STA mode
   LDA spare
   CMP 255
-  JZ fs_full
+  JZ put_full
   LDA mode
   JZ put_new
   LDA found
@@ -1227,10 +1366,10 @@ fs_put:
   JZ put_new
   STA here             ; append: go on from the entry there is
   CALL node_read
-  JNC fs_broken
+  JNC ask_broken
   LDA node + 2
-  CMP 84
-  JNZ fs_type
+  CMPM kind
+  JNZ ask_type
   LDA node + 15
   STA fram_lo
   LDA node + 16
@@ -1249,7 +1388,7 @@ put_clear:
   JNZ put_clear
   LDX 0
 put_name:
-  LDAX 0x2000
+  CALL name_char
   JZ put_named
   STAX node + 3
   INX
@@ -1274,7 +1413,7 @@ put_loop:
   LDA node + 15
   JNZ put_byte
   CALL fs_block        ; at the start of a block
-  JNC fs_full
+  JNC put_full
 put_byte:
   CALL store + 3
   STA fram_io
@@ -1309,7 +1448,7 @@ put_verify:
   CALL fs_read
   JC put_verify
   CALL fs_check
-  JNZ fs_broken
+  JNZ ask_broken
   CALL crc_start
   LDX 1
 put_crc:
@@ -1325,7 +1464,7 @@ put_crc:
   STA node + 50
   LDI 0
   CALL node_mark
-  JNZ fs_broken
+  JNZ ask_broken
   LDI 1
   CALL node_seek
   LDX 1
@@ -1342,7 +1481,7 @@ put_node:
 put_compare:
   LDAX node
   CMPM fram_io
-  JNZ fs_broken
+  JNZ ask_broken
   INX
   TXA
   CMP 51
@@ -1351,12 +1490,15 @@ put_compare:
   CALL node_mark       ; from this byte on, the new file is the good one
   JNZ put_undo
   CALL node_settle
-  JNZ fs_broken
-  JMP fs_ok
+  JNZ ask_broken
+  JMP ask_good
+put_full:
+  LDI 5
+  JMP ask_error
 put_undo:
   LDI 0
   CALL node_mark
-  JMP fs_broken
+  JMP ask_broken
 
 ; Take a free block for the file and point the FRAM at it. Preserves X.
 fs_block:
@@ -1429,12 +1571,13 @@ name_found:
   JC name_bad
   ADD 1
   STA text_at
-  CMP 0
-  RET
+  LDX 0
+  LDI 0x20
+  CALL name_at
+  JMP ask_good
 name_bad:
-  LDI err_cmd - text1
-  CMP 255
-  RET
+  LDI 1
+  JMP ask_error
 fs_alone:              ; nothing may follow the name
   LDA text_at
   SUB 1
@@ -1449,6 +1592,7 @@ fs_open:
   JNC open_done
   CALL fs_alone
   JNC open_done
+fs_find:               ; the same, by the name of name_char
   LDI 0
   STA mode
   CALL fs_scan
@@ -1457,15 +1601,12 @@ fs_open:
   JZ open_missing
   STA here
   CALL node_read
-  JC open_done
-  LDI storage_error - text1
-  CMP 255
+  JNC ask_broken
 open_done:
   RET
 open_missing:
-  LDI err_file - text1
-  CMP 255
-  RET
+  LDI 2
+  JMP ask_error
 
 ; Visit every slot: which blocks are taken, a free slot, the file of the line.
 fs_scan:
@@ -1511,7 +1652,7 @@ scan_marked:
 scan_match:
   LDAX node + 3
   STA temp
-  LDAX 0x2000
+  CALL name_char
   CMPM temp
   JNZ scan_next
   INX
@@ -1679,6 +1820,21 @@ read_byte:
   LDA temp
   CMP 0
   RET
+fs_load:               ; the whole file of node to where the routine `store` says
+  CALL fs_rewind
+  LDX 0
+load_byte:
+  CALL fs_read
+  JNC load_end
+  CALL store
+  INX
+  JNZ load_byte
+  CALL store_page
+  JMP load_byte
+load_end:
+  CALL fs_check
+  JNZ ask_broken
+  JMP ask_good
 fs_check:              ; Z=1 if what was read has the CRC of node
   LDA node + 47
   CALL crc_add

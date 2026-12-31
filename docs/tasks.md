@@ -47,7 +47,7 @@ Los tres conservan X y la pila; A y los indicadores cambian, y también pueden c
 
 `tools/task.py` ensambla el programa para 2100 y para 2200. Los bytes que cambian son los altos de sus propias direcciones; sus posiciones van en una lista al final de la imagen, y `bg` los corrige. No hace falta cabecera en el código fuente. Con `run`, el mismo archivo funciona como una aplicación normal.
 
-Sus variables deben ser bytes propios: 2040–20FF es de la consola.
+Sus variables deben ser bytes propios: 2040–20FF es de la consola. Puede usar [archivos](nexofs.md#desde-un-programa) desde NexoOS 0.8.
 
 ## Dos instrucciones nuevas: ISA v0.4
 

@@ -30,9 +30,9 @@ def load_command(app):
 
 
 class Player:
-    def __init__(self, app, rom=None, cpu=CPU):
+    def __init__(self, app, rom=None, cpu=CPU, fram=None):
         rom = rom or assemble((ROOT / "os/nexoos.asm").read_text())
-        self.cpu = cpu(MonitorBus(rom, load_command(app) + b"run\r"))
+        self.cpu = cpu(MonitorBus(rom, load_command(app) + b"run\r", fram))
         self.gpu = self.cpu.bus.gpu
         self.settle()
 

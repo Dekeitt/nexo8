@@ -54,7 +54,7 @@ class SnakeTests(unittest.TestCase):
             self.assertEqual(sorted(find(cells, BODY)), sorted(body[:-1]))
             self.assertEqual(find(cells, FACE), [body[-1]])
             self.assertEqual(len(find(cells, WALL)), 2 * 40 + 2 * 27)
-            self.assertEqual("".join(chr(cells[x, 0]) for x in (20, 21, 22)), f"{score:03}")
+            self.assertEqual("".join(chr(cells[x, 0]) for x in (17, 18, 19)), f"{score:03}")
             food, = find(cells, FOOD)
             # The sprite is where the food is, X bit 8 included.
             top, left, tile, attribute = player.gpu.vram[0x2100:0x2104]
