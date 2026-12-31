@@ -128,13 +128,28 @@ module nexo8_vram #(parameter USE_SPRAM = 0)(
     endgenerate
 endmodule
 
-// Fixed when the chip is made. Synthesis turns it into gates.
+// Fixed when the chip is made. Synthesis turns it into gates, one circuit for each bit: a
+// single one for the eight shares more, but its wires are twice as long and do not fit.
+(* keep_hierarchy *)
+module nexo8_rom_bit #(parameter ROM_FILE = "build/boot.hex", BIT = 0)(
+    input logic [12:0] addr,
+    output wire q
+);
+    logic [7:0] mem [0:8191];
+    initial $readmemh(ROM_FILE, mem);
+    wire [7:0] word = mem[addr];
+    assign q = word[BIT];
+endmodule
+
 module nexo8_rom #(parameter ROM_FILE = "build/boot.hex")(
     input logic clk, en,
     input logic [12:0] addr,
     output logic [7:0] q
 );
-    logic [7:0] mem [0:8191];
-    initial $readmemh(ROM_FILE, mem);
-    always_ff @(posedge clk) if (en) q <= mem[addr];
+    wire [7:0] word;
+    genvar i;
+    generate for (i = 0; i < 8; i = i + 1) begin : g_bit
+        nexo8_rom_bit #(.ROM_FILE(ROM_FILE), .BIT(i)) one (.addr(addr), .q(word[i]));
+    end endgenerate
+    always_ff @(posedge clk) if (en) q <= word;
 endmodule

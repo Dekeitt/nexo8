@@ -80,12 +80,12 @@ def gate_clocks(path, smallest=4):
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--pdk", type=Path, required=True); p.add_argument("--top", default="nexo8_cpu")
     p.add_argument("--rom", type=Path, default=ROOT / "build/boot.hex", help="contents of the ROM, for nexo8_soc"); p.add_argument("--period", type=float, default=10); p.add_argument("--density", type=float, default=55); p.add_argument("-o", "--out", type=Path, required=True)
-    p.add_argument("--from-netlist", action="store_true", help="skip synthesis"); p.add_argument("--synthesis-only", action="store_true"); p.add_argument("--report", action="store_true", help="only report on a block already routed")
+    p.add_argument("--start", choices=("netlist", "placed"), help="continue a run from its netlist or its placement"); p.add_argument("--synthesis-only", action="store_true"); p.add_argument("--report", action="store_true", help="only report on a block already routed")
     p.add_argument("--no-gating", action="store_true", help="a clock that never stops, to compare"); p.add_argument("--activity", type=Path, help="VCD of the routed netlist, for power"); p.add_argument("--scope", default="tb_gates/gates"); a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True); out, pdk = a.out.resolve(), a.pdk.resolve()
     lib = pdk / "libs.ref/sky130_fd_sc_hd"
     unused = {w for f in ("drc_exclude", "no_synth") for w in (pdk / f"libs.tech/openlane/sky130_fd_sc_hd/{f}.cells").read_text().split() if w.startswith("sky130")}
-    if a.from_netlist: return finish(a, out, pdk, unused)
+    if a.start: return finish(a, out, pdk, unused)
     if a.report: return openroad(a, out, pdk, unused)
     gates = {c for c in unused if "__dlclkp_" in c}  # Excluded from automatic use, but gate_clocks places them.
     without(lib / "lib/sky130_fd_sc_hd__ss_100C_1v60.lib", unused - gates, out / "synth.lib")
@@ -104,7 +104,7 @@ def main():
         dffunmap -srst-only; opt -full -nosdff; rename -enumerate; write_json {out}/registers.json"""
     script = f"""read_liberty -lib {out}/synth.lib; {f"read_verilog {out}/cells.v;" if chip else ""} read_json {out}/registers.json
         hierarchy -top {a.top}; synth -top {a.top} -run fine:check; dfflibmap -liberty {out}/synth.lib; opt
-        abc -liberty {out}/synth.lib -D {int(a.period * 600)} -constr {out}/abc.constr; opt_clean -purge
+        abc -liberty {out}/synth.lib -D {int(a.period * 600)} -constr {out}/abc.constr; setattr -mod -unset keep_hierarchy *; flatten; opt_clean -purge
         setundef -zero; splitnets; hilomap -hicell sky130_fd_sc_hd__conb_1 HI -locell sky130_fd_sc_hd__conb_1 LO; opt_clean -purge
         check -assert; stat -liberty {out}/synth.lib; write_verilog -noattr -noexpr -nohex -nodec {out}/netlist.v"""
     (out / "cells.lib").write_bytes((lib / "lib/sky130_fd_sc_hd__tt_025C_1v80.lib").read_bytes())  # For gate_check.py.
@@ -115,7 +115,7 @@ def main():
             subprocess.run(["yosys", str(out / "synth.ys")], cwd=ROOT, stdout=log, stderr=log, check=True)
             if step is first:
                 design = json.loads((out / "registers.json").read_text())
-                design["modules"] = {a.top: design["modules"][a.top]}  # The cells are read again.
+                design["modules"] = {name: m for name, m in design["modules"].items() if name == a.top or "nexo8_rom_bit" in name}  # The cells are read again.
                 (out / "registers.json").write_text(json.dumps(design))
                 if not a.no_gating: gate_clocks(out / "registers.json")
     print(re.findall(r"Chip area.*|Number of cells:.*", (out / "synth.log").read_text())[-2:], flush=True)
@@ -139,7 +139,10 @@ def openroad(a, out, pdk, unused):
     sram.write(out)
     tcl("\n".join(f"set {k} {{{v}}}" for k, v in values.items()) + f"\nset_thread_count {os.cpu_count()}\nsource {here}/setup.tcl")
     if a.report: return tcl(f"source {here}/report.tcl")
-    before, after = (here / "flow.tcl").read_text().split("### FLOORPLAN", 1)
+    flow, routing = (here / "flow.tcl").read_text().split("### ROUTING", 1)
+    before, after = flow.split("### FLOORPLAN", 1)
+    layers = after[after.index("if {$chip} {\n    # Long wires"):after.index("set_wire_rc")]
+    if a.start == "placed": return tcl(f"read_db {out}/placed.odb\nsource {here}/constraints.tcl\nset_propagated_clock [all_clocks]\n{layers}#{routing}")
     tcl(before)
     floorplan, margin = design.getFloorplan(), design.micronToDBU(6)
     if a.top == "nexo8_soc":  # The size is given, and here it can only be asked for as a utilisation.
@@ -153,5 +156,6 @@ def openroad(a, out, pdk, unused):
     for layer, x, y in (("li1", 0.46, 0.34), ("met1", 0.34, 0.34), ("met2", 0.46, 0.46), ("met3", 0.68, 0.68), ("met4", 0.92, 0.92), ("met5", 3.4, 3.4)):
         floorplan.makeTracks(design.getTech().getDB().getTech().findLayer(layer), *map(design.micronToDBU, (x / 2, x, y / 2, y)))
     tcl("#" + after)
+    tcl("#" + routing)
 
 if __name__ == "__main__": main()

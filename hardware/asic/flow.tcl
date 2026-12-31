@@ -27,7 +27,13 @@ if {$chip} {
 pdngen
 
 if {$chip} { write_db $out/floorplan.odb }
-set_routing_layers -signal met1-met4 -clock met3-met4
+if {$chip} {
+    # Long wires go high up, over the SRAM blocks too, and leave the lower layers to the cells.
+    set_routing_layers -signal met1-met5 -clock met3-met4
+    foreach {layers kept} {met1-met2 0.3 met3-met5 0.15} { set_global_routing_layer_adjustment $layers $kept }
+} else {
+    set_routing_layers -signal met1-met4 -clock met3-met4
+}
 set_wire_rc -signal -layer met2
 set_wire_rc -clock -layer met3
 # The logic of the whole chip is in the upper right corner.
@@ -65,6 +71,7 @@ detailed_placement
 check_placement -verbose
 write_db $out/placed.odb
 
+### ROUTING: run.py can start again from here.
 global_route -congestion_iterations 50
 # On the whole chip this repair fails before the detailed routes exist, so it waits for them.
 if {!$chip} { repair_antennas sky130_fd_sc_hd__diode_2 }
