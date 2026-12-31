@@ -9,7 +9,7 @@ module tb_cpu;
     wire [7:0] wdata, a, x, retire_opcode;
     logic ready = 1'b0, err = 1'b0;
     logic [7:0] rdata = 8'h00;
-    nexo8_cpu dut(.clk(clk), .rst(rst), .bus_valid(valid), .bus_write(wr),
+    nexo8_cpu dut(.clk(clk), .rst(rst), .event_pending(1'b0), .bus_valid(valid), .bus_write(wr),
         .bus_addr(addr), .bus_wdata(wdata), .bus_ready(ready), .bus_error(err),
         .bus_rdata(rdata), .halted(halted), .faulted(faulted), .fault_code(fault_code),
         .retire_valid(retire), .retire_pc(retire_pc), .retire_opcode(retire_opcode),

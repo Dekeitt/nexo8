@@ -11,12 +11,12 @@ module nexo8_soc #(
     output wire [2:0] fault_code,
     output wire retire_valid
 );
-    wire bus_valid, bus_write, bus_ready, bus_error;
+    wire bus_valid, bus_write, bus_ready, bus_error, event_pending, sleeping;
     wire [15:0] bus_addr;
     wire [7:0] bus_rdata, bus_wdata;
     wire cpu_reset = rst || !init_done;
     nexo8_cpu cpu (
-        .clk(clk), .rst(cpu_reset),
+        .clk(clk), .rst(cpu_reset), .event_pending(event_pending), .sleeping(sleeping),
         .bus_valid(bus_valid), .bus_write(bus_write), .bus_addr(bus_addr),
         .bus_wdata(bus_wdata), .bus_ready(bus_ready), .bus_error(bus_error),
         .bus_rdata(bus_rdata), .halted(halted), .faulted(faulted),
@@ -28,6 +28,6 @@ module nexo8_soc #(
         .clk(clk), .rst(rst), .uart_rx(uart_rx), .valid(bus_valid), .wr(bus_write),
         .addr(bus_addr), .wdata(bus_wdata), .ready(bus_ready),
         .error(bus_error), .rdata(bus_rdata), .init_done(init_done),
-        .uart_tx(uart_tx), .uart_busy(uart_busy)
+        .uart_tx(uart_tx), .uart_busy(uart_busy), .event_pending(event_pending)
     );
 endmodule

@@ -1,5 +1,7 @@
 PYTHON ?= python3
 FIRMWARE ?= firmware/hello.asm
+# Explicit global clock buffer in board RTL; reserve other buffers.
+NEXTPNR_GLOBALS ?= --no-promote-globals
 BUILD := build
 SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/soc/soc.sv
 BOARD_RTL := hardware/icebreaker/top.sv
@@ -10,12 +12,14 @@ test:
 	$(PYTHON) tests/rtl_equivalence.py
 	$(PYTHON) tests/soc_integration.py
 	$(PYTHON) tests/os_integration.py
+	$(PYTHON) tests/events_integration.py
 
 test-soc:
 	$(PYTHON) tests/soc_integration.py
 
 test-os:
 	$(PYTHON) tests/os_integration.py
+	$(PYTHON) tests/events_integration.py
 
 fpga-os:
 	$(MAKE) fpga FIRMWARE=os/nexoos.asm
@@ -27,7 +31,7 @@ rom:
 fpga: rom
 	mkdir -p $(BUILD)
 	yosys -l $(BUILD)/synthesis.log -p 'read_verilog -sv $(SOC_RTL) $(BOARD_RTL); synth_ice40 -top nexo8_icebreaker -json $(BUILD)/icebreaker.json; check -assert; stat'
-	nextpnr-ice40 --up5k --package sg48 --json $(BUILD)/icebreaker.json --pcf hardware/icebreaker/pins.pcf --freq 12 --seed 1 --asc $(BUILD)/icebreaker.asc --report $(BUILD)/icebreaker-report.json -l $(BUILD)/place-route.log
+	nextpnr-ice40 --up5k --package sg48 --json $(BUILD)/icebreaker.json --pcf hardware/icebreaker/pins.pcf --freq 12 --seed 1 $(NEXTPNR_GLOBALS) --asc $(BUILD)/icebreaker.asc --report $(BUILD)/icebreaker-report.json -l $(BUILD)/place-route.log
 	icepack $(BUILD)/icebreaker.asc $(BUILD)/nexo8-icebreaker.bin
 
 clean:

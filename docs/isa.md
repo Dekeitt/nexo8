@@ -1,11 +1,15 @@
-# ISA Nexo8 v0.1 (borrador)
+# ISA Nexo8 v0.2 (experimental, compatible con v0.1)
 
 Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) y C (acarreo), HALT. Reset: A=X=0, PC=0, SP=4000h, Z=C=0. Los operandos de 16 bits son little-endian. La aritmética de A y X es módulo 256; PC y dirección efectiva módulo 65536.
 
 | Opcode (hex) | Sintaxis | Bytes | Efecto |
 |---|---|---:|---|
 | 00 | NOP | 1 | sin cambios |
-| 01 | HLT | 1 | detiene la CPU |
+| 01 | HLT | 1 | detiene la CPU hasta reset |
+| 02 | WFE | 1 | espera evento enmascarado, sin bus |
+| 03 | EI | 1 | habilita IRQ, sin anidamiento |
+| 04 | DI | 1 | deshabilita IRQ |
+| 05 | IRET | 1 | restaura contexto sombra de IRQ; fallo fuera del handler |
 | 10 | LDI imm8 | 2 | A=imm8, Z |
 | 11 | LDA addr16 | 3 | A=M[addr], Z |
 | 12 | STA addr16 | 3 | M[addr]=A |
@@ -34,4 +38,4 @@ Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) 
 
 Solo se modifican los indicadores indicados. Incremento y copias no modifican C. push decrementa SP antes de almacenar; pop lee y luego incrementa SP. El emulador avanza PC tras cada byte recuperado. Opcode desconocido es error, no NOP silencioso.
 
-La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye interrupciones, acceso indirecto, instrucciones de ALU con memoria/registros ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA.
+La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. v0.2 implementa [espera e interrupciones](events-m3.md) sin modificar las instrucciones anteriores. Todavía no incluye acceso indirecto, instrucciones de ALU con memoria/registros ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA.

@@ -15,6 +15,21 @@ class MonitorBus(Bus):
         self.ticks = 0
         self.snapshot = 0
         self.errors = 0
+        self.event_mask = 0
+        self.timer_pending = False
+
+    @property
+    def event_status(self):
+        return int(bool(self.incoming or self.errors)) | (int(self.timer_pending) << 1)
+
+    @property
+    def event_pending(self):
+        return bool(self.event_status & self.event_mask)
+
+    def update_ticks(self, ticks):
+        if ticks != self.ticks:
+            self.timer_pending = True
+        self.ticks = ticks
 
     def read(self, address):
         if address == STATUS:
@@ -26,6 +41,10 @@ class MonitorBus(Bus):
             value = self.snapshot & 255
         elif address == 0xff05:
             value = self.snapshot >> 8
+        elif address == 0xff06:
+            value = self.event_mask
+        elif address == 0xff07:
+            value = self.event_status
         else:
             return super().read(address)
         self.reads += 1
@@ -37,6 +56,13 @@ class MonitorBus(Bus):
                 self.errors = 0
             if value & 2:
                 self.incoming.clear()
+            self.writes += 1
+        elif address == 0xff06:
+            self.event_mask = value & 3
+            self.writes += 1
+        elif address == 0xff07:
+            if value & 2:
+                self.timer_pending = False
             self.writes += 1
         else:
             super().write(address, value)
@@ -52,7 +78,7 @@ def drive(cpu, *, prompt=False, budget=1_000_000):
         cpu.step()
         low_sp = min(low_sp, cpu.sp)
         # Deterministic functional timer; one tick per 100 retired instructions.
-        cpu.bus.ticks = cpu.retired // 100
+        cpu.bus.update_ticks(cpu.retired // 100)
         if prompt and len(cpu.bus.output) > begin and cpu.bus.output.endswith(PROMPT):
             return 0x4000 - low_sp
     raise Fault("monitor step budget exhausted (missing command or HLT?)")

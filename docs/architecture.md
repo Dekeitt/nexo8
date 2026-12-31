@@ -11,7 +11,7 @@
 
 - ALU, registros A y X y bus de datos de 8 bits; PC y SP de 16 bits.
 - Espacio de direcciones plano de 64 KiB, sin MMU en v0.1.
-- ISA original de acumulador, instrucción de 1 a 3 bytes, operandos de 16 bits little-endian.
+- ISA original v0.2 de acumulador, instrucción de 1 a 3 bytes, operandos de 16 bits little-endian.
 - Referencia funcional no temporizada. Primera microarquitectura RTL implementada: máquina de estados fetch/decode/execute con protocolo valid/ready/error; permite memoria síncrona. Ver [contrato M1](microarchitecture.md).
 - Comparar después implementación multiciclo frente a prefetch y pipeline corto, usando el mismo programa, objetivo FPGA y restricciones temporales.
 - No cachés, ejecución especulativa ni predicción de saltos iniciales. Evaluarlas únicamente si existe una ganancia medible.
@@ -30,7 +30,9 @@
 | FF03 | 1 byte | UART control W: b0 limpia errores, b1 vacía FIFO y aborta trama en curso |
 | FF04 | 1 byte | Temporizador R: bajo y captura 16 bits |
 | FF05 | 1 byte | Temporizador R: alto capturado |
-| FF06–FFFF | 250 bytes | Reservado/no mapeado |
+| FF06 | 1 byte | Máscara de eventos R/W: b0 RX/error, b1 timer |
+| FF07 | 1 byte | Eventos R: causa sin máscara; W1C b1 timer |
+| FF08–FFFF | 248 bytes | Reservado/no mapeado |
 
 La CPU arranca en 0000, SP=4000 (pila descendente; primer byte en 3FFF). Acceder a direcciones no mapeadas, violar permisos o desbordar la pila provoca error en el simulador.
 
@@ -38,7 +40,7 @@ En FPGA, usar BRAM en primera instancia. La memoria propia significa diseñar su
 
 ## SoC y GPU
 
-- E/S por memoria: UART TX/RX y temporizador de 1 ms implementados; GPIO, IRQ y almacenamiento después.
+- E/S por memoria: UART TX/RX, temporizador de 1 ms, WFE e IRQ no anidada implementados; GPIO y almacenamiento después.
 - Motor 2D opcional: texto/teselas, paleta y blitter. Primer objetivo propuesto: texto 40×25 con salida por un controlador de vídeo y buffer de 2 KiB (carácter + atributo).
 - Comparar gráficos 1 bpp y tilemaps antes de gastar SRAM en framebuffer completo: 320×200 a 1 bpp consume 8.000 bytes, casi toda la RAM inicial.
 - La GPU y DMA compartirán SRAM por arbitraje explícito, con prioridad/latencia acotadas para vídeo y CPU. Comenzar con buffer de vídeo separado si compartir causa contención; medir el coste.
