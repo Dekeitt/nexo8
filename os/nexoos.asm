@@ -1,16 +1,23 @@
-; NexoOS 0.2, original bare-metal ROM monitor. Keep the four ABI entries fixed.
+; NexoOS 0.3, original bare-metal ROM monitor. Keep the four ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
   JMP ticklo     ; 0009: snapshot milliseconds, A low
   JMP tickhi     ; 000c: A high from snapshot
   JMP unexpected_irq ; 000f: ROM IRQ vector (monitor runs with IE=0)
+  JMP schedule    ; 0012: cooperative yield; preserves X, clobbers A/flags
 boot:
   CALL banner
 prompt:
   DI
+  LDA jobmask
+  JZ prompt_rx
+  LDI 3
+  JMP prompt_mask
+prompt_rx:
   LDI 1
-  STA 0xff06     ; RX data/errors can wake WFE without IRQ
+prompt_mask:
+  STA 0xff06     ; RX always wakes; timer only with enabled jobs
   CALL prompt_text
   LDX 0
   LDI 0
@@ -201,8 +208,7 @@ check_halt:
   JNZ next_halt
   JMP do_halt
 next_halt:
-  CALL err_cmd
-  JMP prompt
+  JMP extended_dispatch
 
 do_help:
   CALL help_text
@@ -269,6 +275,7 @@ putc:
 getc_wait:
   WFE              ; mask is RX, level sensitive: no check/sleep lost wakeup
 getc:
+  CALL schedule     ; bounded cooperative service, preserves X
   LDA 0xff01
   AND 14            ; RX available or either sticky error; ignore TX-ready
   JZ getc_wait
@@ -330,7 +337,7 @@ banner_loop:
 banner_done:
   RET
 banner_data:
-  .ascii "NexoOS 0.2\r\n"
+  .ascii "NexoOS 0.3\r\n"
   .byte 0
 
 prompt_text:
@@ -358,7 +365,7 @@ help_text_loop:
 help_text_done:
   RET
 help_text_data:
-  .ascii "help info mem time load run halt\r\n"
+  .ascii "help info mem time load run halt\r\njobs [0-3] | save 0/1 text | cat 0/1 | del 0/1 | ls\r\n"
   .byte 0
 
 info_text:
@@ -513,4 +520,509 @@ err_app_done:
   RET
 err_app_data:
   .ascii "ERR no app\r\n"
+  .byte 0
+
+; M3.3: all state remains in the existing 64-byte system reserve.
+jobmask = 0x2024
+job0 = 0x2025
+job1 = 0x2026
+slot = 0x2027
+active = 0x2028
+agen = 0x2029
+alen = 0x202a
+candidate = 0x202b
+cgen = 0x202c
+clen = 0x202d
+crc = 0x202e
+crc_bits = 0x202f
+target = 0x2031
+newgen = 0x2032
+newlen = 0x2033
+newcrc = 0x2034
+fram_lo = 0xff08
+fram_hi = 0xff09
+fram_io = 0xff0a
+
+; Fixed two-job cooperative dispatcher. One invocation of each enabled
+; handler per acknowledged (possibly coalesced) timer event. No private stacks,
+; IRQ enable or preemption. Handlers return quickly and preserve X.
+schedule:
+  LDA jobmask
+  JZ schedule_done
+  LDA 0xff07
+  AND 2
+  JZ schedule_done
+  STA 0xff07
+  LDA jobmask
+  AND 1
+  JZ schedule_second
+  CALL task0
+schedule_second:
+  LDA jobmask
+  AND 2
+  JZ schedule_done
+  CALL task1
+schedule_done:
+  RET
+task0:
+  LDA job0
+  ADD 1
+  STA job0
+  RET
+task1:
+  LDA job1
+  ADD 1
+  STA job1
+  RET
+
+extended_dispatch:
+ext_0:
+  TXA
+  CMP 4
+  JNZ ext_1
+  LDA 0x2000
+  CMP 106
+  JNZ ext_1
+  LDA 0x2001
+  CMP 111
+  JNZ ext_1
+  LDA 0x2002
+  CMP 98
+  JNZ ext_1
+  LDA 0x2003
+  CMP 115
+  JNZ ext_1
+  JMP jobs_show
+ext_1:
+  TXA
+  CMP 6
+  JNZ ext_2
+  LDA 0x2000
+  CMP 106
+  JNZ ext_2
+  LDA 0x2001
+  CMP 111
+  JNZ ext_2
+  LDA 0x2002
+  CMP 98
+  JNZ ext_2
+  LDA 0x2003
+  CMP 115
+  JNZ ext_2
+  LDA 0x2004
+  CMP 32
+  JNZ ext_2
+  JMP jobs_set
+ext_2:
+  TXA
+  CMP 8
+  JNC ext_3
+  LDA 0x2000
+  CMP 115
+  JNZ ext_3
+  LDA 0x2001
+  CMP 97
+  JNZ ext_3
+  LDA 0x2002
+  CMP 118
+  JNZ ext_3
+  LDA 0x2003
+  CMP 101
+  JNZ ext_3
+  LDA 0x2004
+  CMP 32
+  JNZ ext_3
+  JMP save_parse
+ext_3:
+  TXA
+  CMP 5
+  JNZ ext_4
+  LDA 0x2000
+  CMP 99
+  JNZ ext_4
+  LDA 0x2001
+  CMP 97
+  JNZ ext_4
+  LDA 0x2002
+  CMP 116
+  JNZ ext_4
+  LDA 0x2003
+  CMP 32
+  JNZ ext_4
+  JMP cat_parse
+ext_4:
+  TXA
+  CMP 5
+  JNZ ext_5
+  LDA 0x2000
+  CMP 100
+  JNZ ext_5
+  LDA 0x2001
+  CMP 101
+  JNZ ext_5
+  LDA 0x2002
+  CMP 108
+  JNZ ext_5
+  LDA 0x2003
+  CMP 32
+  JNZ ext_5
+  JMP del_parse
+ext_5:
+  TXA
+  CMP 2
+  JNZ ext_6
+  LDA 0x2000
+  CMP 108
+  JNZ ext_6
+  LDA 0x2001
+  CMP 115
+  JNZ ext_6
+  JMP fs_ls
+ext_6:
+  CALL err_cmd
+  JMP prompt
+
+jobs_set:
+  LDA 0x2005
+  SUB 48
+  CMP 4
+  JC ext_6
+  STA jobmask
+  LDI 2
+  STA 0xff07           ; discard stale timer notification on reconfiguration
+jobs_show:
+  LDA jobmask
+  CALL hexbyte
+  LDI 58
+  CALL putc
+  LDA job0
+  CALL hexbyte
+  LDI 58
+  CALL putc
+  LDA job1
+  CALL hexbyte
+  CALL newline
+  JMP prompt
+
+; Files 0 and 1 occupy 64 bytes each. Two 32-byte banks per file.
+; Bank: A5 commit marker, generation, length (0=tombstone, 1..24),
+; ASCII payload, CRC-8/ATM over generation + length + payload.
+; Scan both banks for each operation; no RAM cache or format required.
+save_parse:
+  LDA 0x2006
+  CMP 32
+  JNZ ext_6
+  TXA
+  SUB 7
+  STA newlen
+  LDA 0x2005
+  CALL fs_slot
+  JNC ext_6
+  JMP fs_write
+cat_parse:
+  LDA 0x2004
+  CALL fs_slot
+  JNC ext_6
+  CALL fs_find
+  LDA alen
+  JZ fs_missing
+  LDA active
+  ADD 3
+  CALL fs_seek
+  LDX 0
+fs_cat_loop:
+  LDA fram_io
+  CALL putc
+  INX
+  TXA
+  CMPM alen
+  JNC fs_cat_loop
+  CALL newline
+  JMP prompt
+del_parse:
+  LDA 0x2004
+  CALL fs_slot
+  JNC ext_6
+  LDI 0
+  STA newlen
+  JMP fs_write
+fs_missing:
+  CALL missing_text
+  JMP prompt
+
+fs_slot:
+  CMP 48
+  JZ fs_slot0
+  CMP 49
+  JNZ fs_badslot
+  LDI 64
+  JMP fs_slot_ok
+fs_slot0:
+  LDI 0
+fs_slot_ok:
+  STA slot
+  CMP 0
+  RET
+fs_badslot:
+  LDI 0
+  CMP 1
+  RET
+
+fs_ls:
+  LDI 0
+  STA slot
+  CALL fs_find
+  LDI 48
+  CALL putc
+  LDI 58
+  CALL putc
+  LDA alen
+  CALL hexbyte
+  LDI 32
+  CALL putc
+  LDI 64
+  STA slot
+  CALL fs_find
+  LDI 49
+  CALL putc
+  LDI 58
+  CALL putc
+  LDA alen
+  CALL hexbyte
+  CALL newline
+  JMP prompt
+
+fs_seek:               ; A = byte offset in first 128B of FRAM
+  STA fram_lo
+  LDI 0
+  STA fram_hi
+  RET
+
+fs_find:
+  LDI 255
+  STA active
+  LDI 0
+  STA alen
+  STA agen
+  LDA slot
+  STA candidate
+  CALL fs_consider
+  LDA slot
+  ADD 32
+  STA candidate
+  CALL fs_consider
+  RET
+fs_consider:
+  CALL fs_validate
+  JNC fs_consider_done
+  LDA active
+  CMP 255
+  JZ fs_choose
+  LDA cgen
+  SUBM agen
+  JZ fs_consider_done
+  CMP 128
+  JC fs_consider_done
+fs_choose:
+  LDA candidate
+  STA active
+  LDA cgen
+  STA agen
+  LDA clen
+  STA alen
+fs_consider_done:
+  RET
+
+fs_validate:
+  LDA candidate
+  CALL fs_seek
+  LDA fram_io
+  CMP 0xa5
+  JNZ fs_invalid
+fs_body:               ; pointer at generation, even for an uncommitted bank
+  LDI 0
+  STA crc
+  LDA fram_io
+  STA cgen
+  CALL crc_add
+  LDA fram_io
+  STA clen
+  CMP 25
+  JC fs_invalid
+  LDA clen
+  CALL crc_add
+  LDX 0
+fs_read_loop:
+  TXA
+  CMPM clen
+  JC fs_read_crc
+  LDA fram_io
+  CALL crc_add
+  INX
+  JMP fs_read_loop
+fs_read_crc:
+  LDA fram_io
+  CMPM crc
+  JNZ fs_invalid
+  CMP 0
+  RET
+fs_invalid:
+  LDI 0
+  CMP 1
+  RET
+
+crc_add:               ; CRC-8/ATM (poly 07, init 00, no reflection)
+  XORM crc
+  STA crc
+  LDI 8
+  STA crc_bits
+crc_loop:
+  LDA crc
+  ADDM crc
+  JNC crc_store
+  XOR 7
+crc_store:
+  STA crc
+  LDA crc_bits
+  SUB 1
+  STA crc_bits
+  JNZ crc_loop
+  RET
+
+fs_write:
+  CALL fs_find
+  LDA active
+  CMP 255
+  JNZ fs_has_active
+  LDA slot
+  STA target
+  LDI 0
+  JMP fs_next_gen
+fs_has_active:
+  XOR 32
+  STA target
+  LDA agen
+  ADD 1
+fs_next_gen:
+  STA newgen
+  LDA target
+  CALL fs_seek
+  LDI 0
+  STA fram_io          ; invalidate target first, leave active untouched
+  LDA target
+  CALL fs_seek
+  LDA fram_io
+  CMP 0
+  JNZ fs_io_error
+  LDI 0
+  STA crc
+  LDA newgen
+  STA fram_io
+  CALL crc_add
+  LDA newlen
+  STA fram_io
+  CALL crc_add
+  LDX 0
+fs_write_loop:
+  TXA
+  CMPM newlen
+  JC fs_write_crc
+  LDAX 0x2007
+  STA fram_io
+  CALL crc_add
+  INX
+  JMP fs_write_loop
+fs_write_crc:
+  LDA crc
+  STA newcrc
+  STA fram_io
+  LDA target
+  ADD 1
+  CALL fs_seek
+  CALL fs_body         ; read-back before commit
+  JNC fs_io_error
+  CALL fs_compare
+  JNC fs_io_error
+  LDA target
+  ADD 3
+  CALL fs_seek
+  LDX 0
+fs_exact_loop:
+  TXA
+  CMPM newlen
+  JC fs_commit
+  LDAX 0x2007
+  CMPM fram_io
+  JNZ fs_io_error
+  INX
+  JMP fs_exact_loop
+fs_commit:
+  LDA target
+  CALL fs_seek
+  LDI 0xa5
+  STA fram_io          ; single commit byte, written last
+  LDA target
+  STA candidate
+  CALL fs_validate
+  JNC fs_io_error
+  CALL fs_compare
+  JNC fs_io_error
+  CALL saved_text
+  JMP prompt
+fs_compare:
+  LDA cgen
+  CMPM newgen
+  JNZ fs_invalid
+  LDA clen
+  CMPM newlen
+  JNZ fs_invalid
+  LDA crc
+  CMPM newcrc
+  JNZ fs_invalid
+  CMP 0
+  RET
+fs_io_error:
+  CALL storage_error
+  JMP prompt
+
+missing_text:
+  LDX 0
+missing_text_loop:
+  LDAX missing_text_data
+  JZ missing_text_done
+  STA 0xff00
+  INX
+  JMP missing_text_loop
+missing_text_done:
+  RET
+missing_text_data:
+  .ascii "ERR empty\r\n"
+  .byte 0
+
+saved_text:
+  LDX 0
+saved_text_loop:
+  LDAX saved_text_data
+  JZ saved_text_done
+  STA 0xff00
+  INX
+  JMP saved_text_loop
+saved_text_done:
+  RET
+saved_text_data:
+  .ascii "OK\r\n"
+  .byte 0
+
+storage_error:
+  LDX 0
+storage_error_loop:
+  LDAX storage_error_data
+  JZ storage_error_done
+  STA 0xff00
+  INX
+  JMP storage_error_loop
+storage_error_done:
+  RET
+storage_error_data:
+  .ascii "ERR storage\r\n"
   .byte 0

@@ -11,7 +11,7 @@ from tools.assemble import assemble
 from tools.rom_image import rom_text
 
 SOURCES = ["rtl/alu.sv", "rtl/cpu.sv", "rtl/soc/uart_tx.sv", "rtl/soc/uart_rx.sv", "rtl/soc/timer.sv", "rtl/soc/memory.sv",
-           "rtl/soc/bus.sv", "rtl/soc/soc.sv", "rtl/soc/tb_spram_model.sv"]
+           "rtl/soc/bus.sv", "rtl/soc/soc.sv", "rtl/soc/tb_spram_model.sv", "rtl/soc/tb_fram_model.sv"]
 BOOT = assemble((ROOT/"firmware/hello.asm").read_text())
 SELFTEST = assemble((ROOT/"firmware/soc_selftest.asm").read_text())
 
@@ -56,6 +56,8 @@ def main():
         for spram in (0,1):
             rom.write_text(rom_text(BOOT),encoding="ascii")
             compile_tb("tb_bus",exe,rom,spram)
+            print(run(["vvp",str(exe)]).strip())
+            compile_tb("tb_fram",exe,rom,spram)
             print(run(["vvp",str(exe)]).strip())
             compile_tb("tb_soc",exe,rom,spram)
             for name,image,expected,expected_fault in cases:
