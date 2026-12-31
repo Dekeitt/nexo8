@@ -6,7 +6,7 @@ BUILD := build
 SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/gpu/vram.sv rtl/gpu/gpu.sv rtl/soc/soc.sv
 BOARD_RTL := hardware/icebreaker/top.sv
 
-.PHONY: test test-soc test-os test-gpu rom fpga fpga-os fpga-gpu clean
+.PHONY: pcb test test-soc test-os test-gpu rom fpga fpga-os fpga-gpu clean
 test:
 	$(PYTHON) -m unittest discover -s tests -v
 	$(PYTHON) tests/rtl_equivalence.py
@@ -48,3 +48,12 @@ fpga: rom
 
 clean:
 	rm -rf $(BUILD)
+
+# KiCad 9 or later. Rewrites the schematic, fails on any rule violation, and updates
+# the netlist that tests/test_pcb.py reads.
+pcb:
+	$(PYTHON) hardware/pcb/generate.py
+	kicad-cli sch erc --severity-all --exit-code-violations -o $(BUILD)/pcb-erc.rpt hardware/pcb/nexo8.kicad_sch
+	kicad-cli sch export netlist -o $(BUILD)/nexo8.net hardware/pcb/nexo8.kicad_sch
+	$(PYTHON) tests/test_pcb.py $(BUILD)/nexo8.net
+	kicad-cli sch export pdf -o hardware/pcb/nexo8.pdf hardware/pcb/nexo8.kicad_sch

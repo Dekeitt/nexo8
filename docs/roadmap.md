@@ -9,8 +9,8 @@
 | M3+ ✅ | CPU sin ciclos muertos, lectura adelantada en el SoC, densidad con código real | Mismas trazas y menos ciclos que M3.2: [medidas](m1-optimization.md) |
 | M3.3 | NexoOS 0.3, despacho cooperativo y FRAM | [Contrato y pruebas](m33-storage.md): dos trabajos estáticos, dos archivos con CRC y commit final; prueba física pendiente |
 | M4 (digital validado) | [Nexo2D](gpu-m4.md): GPU 2D, DMA, vídeo y consola de NexoOS | Imagen idéntica al modelo hasta los pines, esperas acotadas y mejora medida; prueba en placa pendiente |
-| M5 | PCB personalizada | Esquemático, ERC/DRC, BOM, alimentación/reloj, arranque y mediciones |
-| M6 | Optimización y ASIC exploratorio | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |
+| M5 (esquemático) | [PCB personalizada](../hardware/pcb/README.md) | Esquemático, ERC, BOM, alimentación y reloj hechos en borrador; faltan revisión, trazado, DRC, arranque y mediciones |
+| M6 (estudio previo) | [ASIC exploratorio](m6-asic.md): tamaño, memorias, opciones y precios | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |
 
 ## Decisiones abiertas
 
@@ -25,4 +25,4 @@ M1 validado. M2 digital validado en simulación y place-and-route: queda bring-u
 
 M3.2 amplía ISA v0.1 de forma compatible con cuatro opcodes de eventos. Polling es la referencia para comparar WFE e IRQ.
 
-**Siguiente incremento:** probar en placa M2, M3.3 y M4 (arranque, FRAM en Pmod 2, imagen DVI) antes de empezar la PCB.
+**Siguiente incremento:** probar en placa M2, M3.3 y M4 (arranque, FRAM en Pmod 2, imagen DVI) antes de trazar la PCB.
