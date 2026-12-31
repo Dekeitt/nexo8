@@ -30,7 +30,7 @@ if {$chip} { write_db $out/floorplan.odb }
 if {$chip} {
     # Long wires go high up, over the SRAM blocks too, and leave the lower layers to the cells.
     set_routing_layers -signal met1-met5 -clock met3-met4
-    foreach {layers kept} {met1-met2 0.3 met3-met5 0.15} { set_global_routing_layer_adjustment $layers $kept }
+    foreach {layers kept} {met1-met2 0.1 met3-met5 0.05} { set_global_routing_layer_adjustment $layers $kept }
 } else {
     set_routing_layers -signal met1-met4 -clock met3-met4
 }
@@ -75,8 +75,26 @@ write_db $out/placed.odb
 if {$chip} {
     # Each clock net asks for twice the space around it. There are a thousand, one for every gate, and they do not fit.
     foreach net [[ord::get_db_block] getNets] { if {[$net getNonDefaultRule] != {NULL}} { $net setNonDefaultRule NULL } }
+    # A gate with distant registers needs all the strength there is.
+    foreach gate [get_cells clock_gate_*] {
+        set gate [get_property $gate full_name]
+        set box [[[[[ord::get_db_block] findInst $gate] findITerm GCLK] getNet] getTermBBox]
+        if {[$box xMax] - [$box xMin] + [$box yMax] - [$box yMin] > 300000} { replace_cell $gate sky130_fd_sc_hd__dlclkp_4 }
+    }
 }
 global_route -congestion_iterations 50
+if {$chip} {
+    # The wires are longer than the placement foresaw. Repair again, now with their real paths.
+    foreach repair {{repair_design -slew_margin 20 -cap_margin 20} {repair_timing -setup -setup_margin 0.1} {repair_timing -hold -hold_margin 0.25}} {
+        estimate_parasitics -global_routing
+        {*}$repair
+        global_route -start_incremental -allow_congestion
+        detailed_placement
+        global_route -end_incremental -congestion_iterations 50
+    }
+    check_placement -verbose
+    write_db $out/guided.odb
+}
 # On the whole chip this repair fails before the detailed routes exist, so it waits for them.
 if {!$chip} { repair_antennas sky130_fd_sc_hd__diode_2 }
 global_connect

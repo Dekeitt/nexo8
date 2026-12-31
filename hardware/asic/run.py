@@ -141,8 +141,8 @@ def openroad(a, out, pdk, unused):
     if a.report: return tcl(f"source {here}/report.tcl")
     flow, routing = (here / "flow.tcl").read_text().split("### ROUTING", 1)
     before, after = flow.split("### FLOORPLAN", 1)
-    layers = after[after.index("if {$chip} {\n    # Long wires"):after.index("set_wire_rc")]
-    if a.start == "placed": return tcl(f"read_db {out}/placed.odb\nsource {here}/constraints.tcl\nset_propagated_clock [all_clocks]\n{layers}#{routing}")
+    layers = after[after.index("if {$chip} {\n    # Long wires"):after.index("# The logic of the whole chip")]
+    if a.start == "placed": return tcl(f"read_db {out}/placed.odb\nforeach cell $unused {{ catch {{set_dont_use $cell}} }}\nsource {here}/constraints.tcl\nset_propagated_clock [all_clocks]\n{layers}#{routing}")
     tcl(before)
     floorplan, margin = design.getFloorplan(), design.micronToDBU(6)
     if a.top == "nexo8_soc":  # The size is given, and here it can only be asked for as a utilisation.
