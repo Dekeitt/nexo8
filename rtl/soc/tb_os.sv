@@ -112,10 +112,9 @@ module tb_os #(
         old=ready_count; old_prompt=prompt_count; send_text("load"); send_byte(13); wait(ready_count>old);
         send_echo(APP_LEN); for(i=0;i<APP_LEN;i=i+1) send_echo(app[i]); wait(prompt_count>old_prompt);
         command("run",0);
-        command("ls",0); command("save 0 persistent",0); command("save 1 cfg",0);
-        command("cat 0",0); command("cat 1",0); command("ls",0);
-        command("del 0",0); command("cat 0",0); command("ls",0);
-        if(media.writes!= (15+8+5)) $fatal(1,"unexpected storage writes: %0d",media.writes);
+        command("ls",0); command("save 0 persistent",0); command("add 0 text",0); command("store hello",0);
+        command("cat 0",0); command("cat hello",0); command("ls",0);
+        command("del 0",0); command("cat 0",0); command("run hello",0); command("ls",0);
         command("jobs 3",0);
         job0_before=job0_calls; job1_before=job1_calls;
         repeat(36000) @(negedge clk);
@@ -133,10 +132,11 @@ module tb_os #(
         for(i=0;i<2048;i=i+1) begin map_index=i; #1; map[i]=map_word; end
         $display("SCROLL %0d",dut.gpu.a_sy);
         for(i=0;i<2048;i=i+1) $display("V %h",map[i]);
+        for(i=0;i<32768;i=i+1) $display("F %h",media.mem[i]);
         $display("DONE %0d %0d %0d %0d %0d %0d",boot_cycles,boot_retired,cycles,retired,16'h4000-minsp,rx_count);
         if(wake_latency<0) $fatal(1,"no wake latency observed");
         $display("IDLE %0d %0d %0d %0d %0d",idle_cycles,idle_sleep,idle_retired,idle_bus,wake_latency);
         $finish;
     end
-    initial begin #20000000; $fatal(1,"OS timeout prompts=%d ready=%d",prompt_count,ready_count); end
+    initial begin #60000000; $fatal(1,"OS timeout prompts=%d ready=%d",prompt_count,ready_count); end
 endmodule

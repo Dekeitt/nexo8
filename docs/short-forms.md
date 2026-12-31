@@ -19,7 +19,7 @@ Misma fuente y misma salida. Ciclos con memoria ideal, sin esperas de la UART:
 | NexoOS, código (B) | 1.664 | **1.452** | −12,7 % |
 | NexoOS, ciclos en una sesión con todas las órdenes | 162.327 | **139.650** | −14,0 % |
 
-La serpiente ([`os/apps/snake.asm`](../os/README.md#serpiente)) se escribió después de fijar la v0.3, así que sirve para comprobarla: 863 → **737** B (−14,6 %) y 81.922 → **72.815** ciclos (−11,1 %). Las cifras de NexoOS son de la versión 0.4; con el cargador nuevo de la 0.5 los porcentajes no cambian.
+La serpiente ([`os/apps/snake.asm`](../os/README.md#serpiente)) se escribió después de fijar la v0.3, así que sirve para comprobarla: 863 → **737** B (−14,6 %) y 81.922 → **72.815** ciclos (−11,1 %). Las cifras de NexoOS son de la versión 0.4; en la 0.6, con más código y otra sesión, el ahorro es del 13,2 % en código y del 11,6 % en ciclos.
 
 En esa sesión por el puerto serie el tiempo total solo baja un 1 %, de 1.153.283 a 1.141.630 ciclos, porque casi todo es esperar a la UART. La mejora se nota en cálculo, no en teclear.
 

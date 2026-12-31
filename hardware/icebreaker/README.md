@@ -54,7 +54,7 @@ Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `buil
 
 La generación del bitstream y un timing aprobado en herramientas no demuestran que se haya programado o medido una placa física.
 
-Con `make fpga-os`, tras reset se espera `NexoOS 0.5` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
+Con `make fpga-os`, tras reset se espera `NexoOS 0.6` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
 
 El PLL genera los relojes de vídeo (25,125 MHz) y del SoC (12,5625 MHz) a partir de los 12 MHz de la placa. Se usa `--no-promote-globals` en nextpnr para reservar los demás buffers globales. La opción más selectiva `--no-promote-ce` no está disponible en la versión 0.9-3 del CI, por eso no se usa. Para comparar la promoción automática: `make fpga-os NEXTPNR_GLOBALS=`. [Referencia de opciones de nextpnr](https://github.com/YosysHQ/nextpnr/blob/main/ice40/main.cc).
 

@@ -1,4 +1,4 @@
-"""Snake on the complete SoC: loaded through the serial pin, played, and compared.
+"""Snake on the complete SoC: loaded through the serial pin, stored, run after a reset, and compared.
 
 The game is played first in the emulator by the pilot of test_apps.py; the RTL gets the
 same keys in the same frames and must end with the same video memory and colours.
@@ -70,9 +70,11 @@ def main():
                         assert int(word, 16) == expected, (spram, hex(2 * n), word, hex(expected))
                 palette = [int(l[2:], 16) for l in [l for l in lines if l.startswith("P ")][:21]]
                 assert palette == player.gpu.palette[:21], spram
-                load, = (l.split()[1] for l in lines if l.startswith("LOAD "))
+                load, store, start = (next(int(l.split()[1]) for l in lines if l.startswith(name))
+                                      for name in ("LOAD ", "STORE ", "RUN "))
                 cycles, worst = next(l.split()[1:] for l in lines if l.startswith("DONE "))
                 print(f"PASS snake SPRAM={spram}: {len(SNAKE)} B loaded in {load} clocks at 750 kbaud, "
+                      f"stored in {store}, run by name in {start}, "
                       f"{len(keys)} frames, busiest frame {worst} of 210,000 clocks awake")
 
 

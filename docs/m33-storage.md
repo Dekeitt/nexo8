@@ -24,6 +24,8 @@ CS se libera entre WREN y WRITE y después de cada operación; SCK solo con trab
 
 ## NexoFS v0
 
+**Sustituido en NexoOS 0.6 por [NexoFS 1](nexofs.md).** Lo que sigue describe el formato antiguo.
+
 Dos archivos fijos, IDs 0/1, max 24 bytes de ASCII imprimible por archivo (por limitación deliberada de consola, 31 caracteres). Ocupan los primeros 128 B del medio: 4 bancos de 32 B. El resto está reservado. No hay nombres libres, directorios, ejecución desde disco ni sincronización concurrente.
 
 | Offset de banco | Campo |
