@@ -13,8 +13,36 @@ module tb_bus #(
     nexo8_soc_bus #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM)) dut(
         .clk(clk), .rst(rst), .uart_rx(1'b1), .valid(valid), .wr(wr), .addr(addr), .wdata(wdata),
         .ready(ready), .error(error), .rdata(rdata), .init_done(done),
-        .uart_tx(tx), .uart_busy(busy), .event_pending(event_pending)
+        .uart_tx(tx), .uart_busy(busy), .event_pending(event_pending),
+        .fram_miso(1'b1), .fram_cs_n(), .fram_sck(), .fram_mosi(),
+        .gpu_valid(), .gpu_ready(1'b1), .gpu_error(1'b1), .gpu_rdata(8'h00),
+        .dma_req(dma_req), .dma_addr(dma_addr), .dma_grant(dma_grant), .dma_q(dma_q)
     );
+    // The bytes that RAM must hold, updated by accepted writes.
+    logic [7:0] shadow [0:8191];
+    integer seed = 1, pick, dma_words = 0, dma_wait = 0, worst_dma = 0;
+    logic dma_on = 0, shared = 0, dma_new = 0;
+    logic dma_req = 0;
+    logic [11:0] dma_addr = 0;
+    wire dma_grant;
+    wire [15:0] dma_q;
+    logic [15:0] dma_expect;
+    always @(posedge clk) begin
+        if (dma_new && dma_q !== dma_expect)
+            $fatal(1,"DMA read %h, expected %h",dma_q,dma_expect);
+        dma_new = dma_grant;
+        if (dma_grant) begin
+            dma_expect = {shadow[{dma_addr,1'b1}],shadow[{dma_addr,1'b0}]};
+            dma_words = dma_words+1;
+        end
+        dma_wait = dma_req && !dma_grant ? dma_wait+1 : 0;
+        if (dma_wait > worst_dma) worst_dma = dma_wait;
+        if (shared && valid && ready && wr) shadow[addr[12:0]] = wdata;
+    end
+    always @(negedge clk) begin
+        if (!dma_req || dma_new) dma_addr = $urandom(seed);
+        dma_req = dma_on && $urandom(seed) % 4 != 0;
+    end
     always #5 clk = ~clk;
 
     task automatic access(input logic write,
@@ -46,7 +74,8 @@ module tb_bus #(
                     if (ram_word == target[15:1]) expected_wait = 0;
                     ram_word = (target == 16'h3fff) ? 17'h1000 : target[15:1] + target[0];
                 end
-                if (wait_cycles != expected_wait)
+                // The DMA may take the word read ahead: one more access, no more.
+                if (shared ? wait_cycles > 1 : wait_cycles != expected_wait)
                     $fatal(1,"read of %h waited %0d, expected %0d",
                            target, wait_cycles, expected_wait);
             end
@@ -73,8 +102,9 @@ module tb_bus #(
         access(0,16'h0000,0,8'h13,0); // LDX in default boot ROM
         access(0,16'h1fff,0,8'h00,0);
         access(1,16'h1fff,8'h12,0,1);
-        access(0,16'h4000,0,0,1);
-        access(1,16'h4000,8'h12,0,1);
+        access(0,16'hc000,0,0,1);
+        access(1,16'hc000,8'h12,0,1);
+        access(0,16'hfdff,0,0,1);
         access(0,16'hff00,0,0,1);
         access(1,16'hff01,1,0,1);
         access(0,16'hff01,0,1,0);
@@ -107,6 +137,27 @@ module tb_bus #(
         if(event_pending) $fatal(1,"timer ack failed");
         access(1,16'hff06,0,0,0);
 
+        // Random CPU traffic while the DMA port asks for random words. Both must
+        // always read what the CPU last wrote, and neither may starve.
+        for (i=0;i<8192;i=i+1) begin
+            shadow[i] = $urandom(seed);
+            access(1,16'h2000+i,shadow[i],0,0);
+        end
+        dma_on = 1;
+        pick = 0;
+        for (i=0;i<60000;i=i+1) begin
+            // Mostly sequential, as code and copies are.
+            pick = ($urandom(seed) % 4 == 0) ? $urandom(seed) % 8192 : (pick + 1) % 8192;
+            shared = 1;
+            if ($urandom(seed) % 3 == 0) begin
+                access(1,16'h2000+pick,i & 255,0,0);
+            end else access(0,16'h2000+pick,0,shadow[pick],0);
+        end
+        @(negedge clk); dma_on = 0;
+        if (dma_words < 20000 || worst_dma > 4)
+            $fatal(1,"DMA got %0d words, longest wait %0d",dma_words,worst_dma);
+        shared = 0; ram_word = 17'h1ffff;
+
         // Cancel a pending memory response before the acceptance edge.
         @(negedge clk); valid = 1; wr = 0; addr = 16'h2000;
         @(posedge clk); #1;
@@ -124,5 +175,5 @@ module tb_bus #(
         $display("PASS: whole RAM write/read, byte masks, map permissions, event mask/W1C collision and reset scrub (SPRAM=%0d)", USE_SPRAM);
         $finish;
     end
-    initial begin #2000000; $fatal(1,"bus test timeout"); end
+    initial begin #4000000; $fatal(1,"bus test timeout"); end
 endmodule

@@ -1,10 +1,10 @@
 # M4 — Nexo2D, motor gráfico 2D
 
-2026-12-31 · [issue #4](https://github.com/Dekeitt/nexo8/issues/4). Estado: circuito, modelo y pruebas listos. **Falta conectarlo al bus del SoC y a una salida de vídeo**, y no hay nada medido en placa.
+2026-12-31 · [issue #4](https://github.com/Dekeitt/nexo8/issues/4). Estado: integrado en el SoC, con salida DVI y consola de NexoOS, y verificado en simulación. **No hay nada probado ni medido en placa.**
 
 ![Demo de Nexo2D](img/gpu-demo.png)
 
-La imagen la prepara una ROM de 2.770 B (`firmware/gpu_demo.asm`). Después la CPU se detiene y el vídeo sigue.
+La imagen la prepara una ROM de 3.032 B (`make fpga-gpu`). Después la CPU se detiene y el vídeo sigue.
 
 ## Idea
 
@@ -28,7 +28,7 @@ Los motores de teselas, los sprites, los buffers de línea y los copiadores de b
 - Dos capas de 64×32 celdas de 8×8, con desplazamiento suave. Cada una puede ser de texto o de teselas de 16 colores.
 - 64 sprites de 8×8 o 16×16, con espejo en ambos ejes. **Caben los 64 en la misma línea.**
 - Copiador de rectángulos por DMA: copiar, rellenar y copiar con transparencia, desde la RAM principal o la de vídeo.
-- Avisos de fin de imagen, de línea y de copia, con máscara.
+- Avisos de fin de imagen, de línea y de copia, con máscara. Despiertan a la CPU de WFE y producen IRQ igual que los de FF06.
 
 ## Memoria y reparto
 
@@ -44,6 +44,8 @@ El reloj es de 12,5625 MHz, justo la mitad del de píxel (25,125 MHz, que el PLL
 | 4 | Copiador | Lo que sobre: al menos 70 accesos por línea |
 
 Los 630 son 123 por cada capa de teselas (41 celdas × 3) y 384 de 64 sprites (× 6). Medido en ese caso, con la CPU pidiendo memoria sin parar: 722 ciclos de 800. Si alguna vez no llegara, lo indica el bit 7 de FE0D.
+
+**DMA.** El copiador lee la RAM principal solo en los ciclos en que la CPU no la usa, así que la CPU nunca espera por él. Si le quita una palabra ya leída por adelantado, la CPU la vuelve a leer: un ciclo. El destino es siempre la RAM de vídeo, de modo que no puede dañar pila, programa ni registros. Un origen en 0000–1FFF no lee la ROM, sino la RAM de 2000–3FFF.
 
 **Coherencia.** La copia avanza en paralelo con la CPU. Antes de escribir en su destino, o de cambiar su origen, hay que esperar al fin de la copia (FE0E o el aviso). La primera versión de la demo no lo hacía, y la prueba con la CPU real lo detectó.
 
@@ -101,34 +103,59 @@ Mismas imágenes finales, con la CPU real en simulación y la pantalla encendida
 | Borrar texto 40×30 | 10.125 | 52 | 1.249 | 8,1× |
 | Subir una línea de texto 40×29 | 25.905 | 58 | 3.603 | 7,2× |
 | Cargar 4 KiB desde la RAM | 44.465 | 58 | 6.027 | 7,4× |
+| Copiar 256 B, bucle normal | 3.550 | 58 | 311 | 11,4× |
 | Imagen de 16×16 con transparencia | 7.674 | 58 | 262 | 29,3× |
 
-La DMA lee la RAM principal solo en los ciclos en que la CPU no la usa. Esa parte es de simulación: el puerto aún no existe en `bus.sv`, y puede costar a la CPU algún ciclo de lectura adelantada perdida.
+El umbral está en unos 8 bytes: copiar 6 a mano cuesta 53 ciclos, copiar 8 cuesta 69 y ordenar cualquier copia, 58.
 
-| iCEBreaker, estimado | Sin GPU | CPU, SoC y GPU |
+| Trabajo de la CPU durante una copia DMA | Sola | Con DMA | Coste |
+|---|---:|---:|---:|
+| Cálculo desde ROM | 2.309 | 2.309 | 0 % |
+| Copia de 256 B dentro de la RAM | 3.589 | 3.589 | 0 % |
+| Cálculo desde RAM | 2.319 | 3.341 | 44 % |
+
+El último es el peor caso: cada instrucción compite por la misma memoria que la DMA. Reproducir con `python3 benchmarks/gpu.py`.
+
+| iCEBreaker, estimado, con NexoOS | M3+ | Con Nexo2D, FRAM y DVI |
 |---|---:|---:|
-| Celdas (de 5.280) | 1.098 | 2.509 |
+| Celdas (de 5.280) | 1.098 | 2.656 (50 %) |
 | Bloques de RAM (de 30) | 17 | 22 |
 | SPRAM (de 4) | 1 | 2 |
-| Reloj máximo, mediana (MHz) | 20,0 | 20,5 (19,8–20,5; 5 semillas) |
+| Reloj máximo, mediana (MHz) | 20,0 | 19,7 (19,7–20,0; 5 semillas) |
 
-Hacen falta 12,6 MHz. La GPU sola son 1.085 LUT. La segunda columna es un montaje de medida (`hardware/icebreaker/gpu_probe.sv`), sin restricciones de pines ni salida DVI. La energía está sin medir.
+Hacen falta 12,57 MHz. La energía está sin medir.
 
 ## Verificación
 
-`python3 tests/gpu_integration.py`, unos 45 s:
+`python3 tests/gpu_integration.py`, alrededor de un minuto:
 
 - 12 fotogramas completos comparados píxel a píxel con un modelo escrito aparte (`emulator/gpu.py`), entre ellos el caso de máxima carga. En casi todos, la CPU y la DMA saturan la memoria.
 - 1.000 copias aleatorias comparadas palabra a palabra: solapes, transparencia, marcha atrás y cruce de los límites de memoria.
 - Sincronismos de 640×480, espera máxima de la CPU y ausencia de líneas tarde.
 - Registros: accesos no válidos, los tres avisos con su máscara y su borrado, línea tarde y espera durante una copia.
-- La demo y las ocho versiones de las tareas, ejecutadas por la CPU real.
+- La demo y las diez versiones de las tareas, ejecutadas por el SoC completo.
+- La demo vista desde los pines DVI de la placa: imagen idéntica al modelo, sincronismos de 640×480 y señales estables 9 ns antes y después de cada flanco (sin retardos de los pines).
+- El bus con 60.000 accesos aleatorios de la CPU y la DMA pidiendo a la vez (`tests/soc_integration.py`).
+- La pantalla de NexoOS, letra a letra, tras la misma sesión que el puerto serie (`tests/os_integration.py`).
 - 27 errores introducidos a propósito, los 27 detectados; la versión intacta pasa la misma prueba.
 
-## Decisiones pendientes
+## Placa y salida de vídeo
 
-1. **Conector de vídeo.** Se propone el [módulo DVI de 12 bits](https://docs.icebreaker-fpga.org/hardware/pmod/dvi/). La FRAM de la PR #13 usa P1A y puede chocar con él: habría que llevarla a otro conector.
-2. **Conexión al bus.** La PR #13 cambia `bus.sv` y `soc.sv`. Conviene integrarla antes y añadir después la GPU, su puerto de DMA y su aviso en FF06/FF07.
-3. **Reloj.** El SoC pasaría de 12 a 12,5625 MHz. La UART sigue dentro de margen: 109 ciclos por bit, un 0,05 % de error.
+Módulo DVI de 12 bits (TFP410) en Pmod 1A y 1B. Los pines salen de los ficheros de [icebreaker-pmod](https://github.com/icebreaker-fpga/icebreaker-pmod/blob/master/dvi-12bit/icebreaker.pcf) y [Project F](https://github.com/projf/projf-explore/blob/main/graphics/fpga-graphics/ice40/icebreaker.pcf). La FRAM pasa al Pmod 2.
 
-Después: consola de NexoOS en pantalla y prueba en placa.
+El PLL da el reloj de píxel (25,125 MHz) y su mitad, que mueve todo el SoC. La UART queda a un 0,05 % de su velocidad nominal. El reloj de vídeo sale invertido: los datos cambian unos 20 ns antes de que el monitor los lea.
+
+Los pines 38 (reloj) y 42 (`dvi_b[2]`) comparten celda y no admiten relojes distintos. Por eso ese bit sale de un registro interno, con hasta 12 ns de retardo estimado.
+
+**Antes de conectar una placa:** comprobar el pin 19 (FRAM, reloj) en su esquema, porque no he encontrado una segunda fuente que lo confirme, y que nada más use el Pmod 2, compartido con los LED y botones de la sección separable.
+
+## NexoOS en pantalla
+
+![NexoOS 0.4](img/nexoos.png)
+
+`putc` escribe en el puerto serie y en una consola de 40×30, sin cambiar la ABI. Cada carácter es una copia de una palabra, porque la CPU no tiene punteros y el copiador acepta direcciones de 16 bits. Subir la pantalla cuesta un registro y borrar una fila. El vector 0015 (`cls`) recupera la consola desde cualquier estado de la GPU.
+
+## Límites y siguiente paso
+
+- No hay interruptor para montar el SoC sin GPU. Una ruta de copia por CPU solo existe en las pruebas de rendimiento.
+- Falta la prueba en placa: imagen real, FRAM en el Pmod 2 y consumo.

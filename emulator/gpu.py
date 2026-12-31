@@ -19,6 +19,10 @@ class GPU:
     def owns(address):
         return VRAM <= address < 0xC000 or REGISTERS <= address < REGISTERS + 32
 
+    @property
+    def event_pending(self):
+        return bool(self.events & self.reg[0x0F] & 7)
+
     def readable(self, address):
         return address < 0xC000 or address & 31 in (0x0C, 0x0D, 0x0E, 0x0F)
 
@@ -151,6 +155,10 @@ class GraphicsBus(Bus):
     def __post_init__(self):
         super().__post_init__()
         self.gpu = GPU(self.ram)
+
+    @property
+    def event_pending(self):
+        return self.gpu.event_pending
 
     def read(self, address):
         if self.gpu.owns(address) and self.gpu.readable(address):

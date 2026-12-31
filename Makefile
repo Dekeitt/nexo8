@@ -3,10 +3,10 @@ FIRMWARE ?= firmware/hello.asm
 # Explicit global clock buffer in board RTL; reserve other buffers.
 NEXTPNR_GLOBALS ?= --no-promote-globals
 BUILD := build
-SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/soc/soc.sv
+SOC_RTL := rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/gpu/vram.sv rtl/gpu/gpu.sv rtl/soc/soc.sv
 BOARD_RTL := hardware/icebreaker/top.sv
 
-.PHONY: test test-soc test-os test-gpu rom fpga fpga-os clean
+.PHONY: test test-soc test-os test-gpu rom fpga fpga-os fpga-gpu clean
 test:
 	$(PYTHON) -m unittest discover -s tests -v
 	$(PYTHON) tests/rtl_equivalence.py
@@ -28,6 +28,12 @@ test-gpu:
 fpga-os:
 	$(MAKE) fpga FIRMWARE=os/nexoos.asm
 
+# The graphics demo, whose ROM is built by a script.
+fpga-gpu:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/gpu_demo.py -o $(BUILD)/gpu_demo.asm
+	$(MAKE) fpga FIRMWARE=$(BUILD)/gpu_demo.asm
+
 rom:
 	$(PYTHON) tools/rom_image.py $(FIRMWARE) -o $(BUILD)/boot.hex
 
@@ -35,7 +41,7 @@ rom:
 fpga: rom
 	mkdir -p $(BUILD)
 	yosys -l $(BUILD)/synthesis.log -p 'read_verilog -sv $(SOC_RTL) $(BOARD_RTL); synth_ice40 -top nexo8_icebreaker -json $(BUILD)/icebreaker.json; check -assert; stat'
-	nextpnr-ice40 --up5k --package sg48 --json $(BUILD)/icebreaker.json --pcf hardware/icebreaker/pins.pcf --freq 12 --seed 1 $(NEXTPNR_GLOBALS) --asc $(BUILD)/icebreaker.asc --report $(BUILD)/icebreaker-report.json -l $(BUILD)/place-route.log
+	nextpnr-ice40 --up5k --package sg48 --json $(BUILD)/icebreaker.json --pcf hardware/icebreaker/pins.pcf --freq 12.57 --seed 1 $(NEXTPNR_GLOBALS) --asc $(BUILD)/icebreaker.asc --report $(BUILD)/icebreaker-report.json -l $(BUILD)/place-route.log
 	icepack $(BUILD)/icebreaker.asc $(BUILD)/nexo8-icebreaker.bin
 
 clean:

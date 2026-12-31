@@ -9,7 +9,11 @@ import re
 import tempfile
 from soc_integration import ROOT, run
 from emulator.gpu import GPU
-from benchmarks.gpu import execute, measure
+from benchmarks.gpu import execute, interference, measure
+from emulator.gpu import GraphicsBus
+from emulator.nexo8 import CPU
+from soc_integration import SOURCES as SOC
+from tools.rom_image import rom_text
 from tools.gpu_demo import build
 
 SOURCES = ["rtl/gpu/vram.sv", "rtl/gpu/gpu.sv", "rtl/gpu/tb_gpu.sv", "rtl/soc/tb_spram_model.sv"]
@@ -111,6 +115,23 @@ def control(tmp):
     print(output.splitlines()[0], flush=True)
 
 
+def board(tmp):
+    """The demo, as a monitor sees it at the pins of the FPGA with the CPU halted."""
+    rom, executable = tmp / "board.hex", tmp / "board"
+    rom.write_text(rom_text(build()), encoding="ascii")
+    run(["iverilog", "-g2012", "-s", "tb_gpu_board", "-o", str(executable),
+         f'-Ptb_gpu_board.ROM_FILE="{rom}"', *SOC, "hardware/icebreaker/top.sv",
+         "rtl/gpu/tb_gpu_board.sv"])
+    lines = run(["vvp", str(executable)], timeout=120).splitlines()
+    pixels = [int(line[2:], 16) for line in lines if line.startswith("D ")]
+    cpu = CPU(GraphicsBus(build()))
+    cpu.run()
+    expected = [pixel for line in cpu.bus.gpu.render() for _ in (0, 1)
+                for pixel in line for _ in (0, 1)]
+    assert pixels == expected, "the picture at the video pins"
+    print("PASS video pins: 640x480 picture and timing of the demo", flush=True)
+
+
 def main(scenes=9, moves=40):
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
@@ -130,10 +151,15 @@ def main(scenes=9, moves=40):
                 print(job.result(), flush=True)
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(os.cpu_count()) as pool:
         control(Path(directory))
+        pins = pool.submit(board, Path(directory))
         execute(Path(directory), "demo", build())
         for label, alone, busy, done in measure(pool, Path(directory)):
             assert busy * 50 < alone and done * 5 < alone, label
             print(f"PASS {label}: {alone} clocks on the CPU, {busy} to order it, {done} to finish")
+        for label, quiet, shared in interference(pool, Path(directory)):
+            assert shared < quiet * 1.7, label
+            print(f"PASS {label}: {quiet} clocks alone, {shared} during a DMA copy")
+        pins.result()
     print(f"PASS: {scenes + 3} frames of 76800 pixels and {moves * 25} block moves equal to the model")
 
 

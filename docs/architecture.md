@@ -22,8 +22,11 @@
 | Rango | Tamaño | Uso |
 |---|---:|---|
 | 0000–1FFF | 8 KiB | ROM de arranque/firmware, solo lectura |
-| 2000–3FFF | 8 KiB | SRAM de trabajo, compartida en el futuro |
-| 4000–FEFF | 47.75 KiB | Reservado/no mapeado |
+| 2000–3FFF | 8 KiB | SRAM de trabajo; la DMA de Nexo2D la lee cuando la CPU no la usa |
+| 4000–BFFF | 32 KiB | RAM de vídeo de [Nexo2D](gpu-m4.md) |
+| C000–FDFF | 15.5 KiB | Reservado/no mapeado |
+| FE00–FE1F | 32 bytes | Registros de Nexo2D |
+| FE20–FEFF | 224 bytes | Reservado/no mapeado |
 | FF00 | 1 byte | UART TX, escritura |
 | FF01 | 1 byte | UART status R: b0 TX listo, b1 RX disponible, b2 framing, b3 overrun |
 | FF02 | 1 byte | UART RX R: extrae un byte si disponible; 0 si vacío |
@@ -44,10 +47,7 @@ En FPGA, usar BRAM en primera instancia. La memoria propia significa diseñar su
 ## SoC y GPU
 
 - E/S por memoria: UART TX/RX, temporizador de 1 ms, WFE, IRQ no anidada y SPI FRAM implementados; GPIO después. Ver [M3.3](m33-storage.md).
-- Motor 2D opcional: texto/teselas, paleta y blitter. Primer objetivo propuesto: texto 40×25 con salida por un controlador de vídeo y buffer de 2 KiB (carácter + atributo).
-- Comparar gráficos 1 bpp y tilemaps antes de gastar SRAM en framebuffer completo: 320×200 a 1 bpp consume 8.000 bytes, casi toda la RAM inicial.
-- La GPU y DMA compartirán SRAM por arbitraje explícito, con prioridad/latencia acotadas para vídeo y CPU. Comenzar con buffer de vídeo separado si compartir causa contención; medir el coste.
-- Definir sincronización, coherencia, colisiones y ventanas MMIO antes de RTL. Aún no están implementados.
+- [Nexo2D](gpu-m4.md): texto, teselas, sprites y copias por DMA, 320×240 sin framebuffer. Memoria de vídeo propia, para que la CPU no compita por la suya; prioridades, esperas máximas y coherencia definidas y medidas en simulación.
 
 ## Prototipo físico
 

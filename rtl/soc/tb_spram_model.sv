@@ -23,7 +23,30 @@ module SB_SPRAM256KA (
     end
 endmodule
 
-// Functional simulation only: no insertion delay/skew model.
-module SB_GB(input wire USER_SIGNAL_TO_GLOBAL_BUFFER, output wire GLOBAL_BUFFER_OUTPUT);
-    assign GLOBAL_BUFFER_OUTPUT = USER_SIGNAL_TO_GLOBAL_BUFFER;
+// Functional simulation only. PORTB repeats the input clock and PORTA is twice as
+// fast: the ratio between them is real, the absolute frequency is not.
+module SB_PLL40_2F_PAD #(
+    parameter FEEDBACK_PATH = "", PLLOUT_SELECT_PORTA = "", PLLOUT_SELECT_PORTB = "",
+    parameter [3:0] DIVR = 0, parameter [6:0] DIVF = 0, parameter [2:0] DIVQ = 0, FILTER_RANGE = 0
+)(
+    input wire PACKAGEPIN, RESETB, BYPASS,
+    output logic PLLOUTGLOBALA, output wire PLLOUTGLOBALB, output logic LOCK
+);
+    realtime last = 0, half = 5;
+    initial begin PLLOUTGLOBALA = 0; LOCK = 0; repeat (8) @(posedge PACKAGEPIN); LOCK = 1; end
+    assign PLLOUTGLOBALB = PACKAGEPIN;
+    always @(PACKAGEPIN) begin
+        half = $realtime - last; last = $realtime;
+        PLLOUTGLOBALA = 1; #(half / 2) PLLOUTGLOBALA = 0;
+    end
+endmodule
+
+// Output pin with a register (0101) or two edges (0100). No input.
+module SB_IO #(parameter [5:0] PIN_TYPE = 0)(
+    inout wire PACKAGE_PIN, input wire OUTPUT_CLK, D_OUT_0, D_OUT_1
+);
+    logic rise, fall;
+    always @(posedge OUTPUT_CLK) rise <= D_OUT_0;
+    always @(negedge OUTPUT_CLK) fall <= D_OUT_1;
+    assign PACKAGE_PIN = PIN_TYPE[5:2] == 4'b0101 || OUTPUT_CLK ? rise : fall;
 endmodule

@@ -18,6 +18,8 @@ patterns:          ; one X loop copies every page of patterns
   STAX 0x7100     ; character 32
   LDAX font1
   STAX 0x7200
+  LDAX font2
+  STAX 0x7300
   LDAX tiles
   STAX 0x8000
   LDAX tiles1

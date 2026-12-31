@@ -3,7 +3,7 @@
 - `alu.sv`: ALU combinacional de 8 bits con un solo sumador, C preservado para AND/OR/XOR, C=sin préstamo para SUB/CMP.
 - `cpu.sv`: núcleo sintetizable de 38 opcodes, un ciclo por transacción de bus, IRQ precisa y WFE, bus valid/ready/error, reset, halt/fault y puertos de retiro.
 - `soc/`: ROM, RAM, UART TX, bus con lectura adelantada y sus bancos.
-- `gpu/`: [Nexo2D](../docs/gpu-m4.md), motor de texto, teselas y sprites con DMA. Aún sin conectar al SoC.
+- `gpu/`: [Nexo2D](../docs/gpu-m4.md), motor de texto, teselas y sprites con DMA.
 - `tb_alu.sv`: barrido exhaustivo de operandos y carry-in para 6 operaciones (786.432 vectores).
 - `tb_cpu.sv`: memoria y MMIO de simulación, esperas, aserciones de estabilidad, traza verificable.
 - `tb_system.sv`: CPU en el bus del SoC; misma traza que `tb_cpu.sv`.

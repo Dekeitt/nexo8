@@ -22,7 +22,16 @@ module nexo8_soc_bus #(
     output logic init_done,
     output wire uart_tx, uart_busy, event_pending,
     input wire fram_miso,
-    output wire fram_cs_n, fram_sck, fram_mosi
+    output wire fram_cs_n, fram_sck, fram_mosi,
+    // Nexo2D answers 4000-BFFF and FE00-FEFF. Its block mover reads RAM words in the
+    // cycles that the CPU leaves free, and gets the data one cycle after the grant.
+    output wire gpu_valid,
+    input wire gpu_ready, gpu_error,
+    input wire [7:0] gpu_rdata,
+    input wire dma_req,
+    input wire [11:0] dma_addr,
+    output logic dma_grant,
+    output wire [15:0] dma_q
 );
     localparam logic [15:0] UART_TX = 16'hff00, UART_STATUS = 16'hff01;
     logic [11:0] clear_word;
@@ -64,6 +73,9 @@ module nexo8_soc_bus #(
     wire [15:0] ram_q;
     wire select_rom = addr[15:13] == 3'b000;
     wire select_ram = addr[15:13] == 3'b001;
+    wire select_gpu = (addr[15] ^ addr[14]) || addr[15:8] == 8'hfe;
+    assign gpu_valid = valid && init_done && select_gpu;
+    assign dma_q = ram_q;
     wire rom_hit = rom_valid && rom_held == addr[12:0];
     wire ram_hit = ram_valid && ram_held == addr[12:1];
 
@@ -103,6 +115,7 @@ module nexo8_soc_bus #(
         tx_start = 1'b0; rx_pop = 1'b0; rx_clear = 1'b0;
         rx_flush = 1'b0; timer_capture = 1'b0;
         mask_write = 1'b0; timer_ack = 1'b0;
+        dma_grant = 1'b0;
         if (!rst) begin
             if (!init_done) begin
                 // Clear exactly 4096 physical words in 4096 cycles.
@@ -118,6 +131,9 @@ module nexo8_soc_bus #(
                     // The other byte of the word needs no new access.
                     ram_en = wr || !ram_hit || addr[0];
                     if (wr) ram_we = addr[0] ? 2'b10 : 2'b01;
+                end else if (select_gpu) begin
+                    ready = gpu_ready;
+                    error = gpu_error;
                 end else if (addr == 16'hff0a) begin
                     ready = fram_ready;
                 end else if (addr == UART_TX && wr) begin
@@ -142,11 +158,16 @@ module nexo8_soc_bus #(
                     end
                 end
             end
+            if (init_done && !ram_en && dma_req) begin
+                dma_grant = 1'b1;
+                ram_en = 1'b1; ram_addr = dma_addr;
+            end
         end
     end
     // Independent of ready and error, to keep the data path short.
     assign rdata = select_rom ? rom_q
                  : select_ram ? (addr[0] ? ram_q[15:8] : ram_q[7:0])
+                 : select_gpu ? gpu_rdata
                  : io_data;
     always_comb case (addr[3:0])
         4'd1: io_data = {4'b0, overrun, framing, rx_available, !uart_busy};
@@ -170,8 +191,9 @@ module nexo8_soc_bus #(
             else clear_word <= clear_word + 12'd1;
         end else begin
             if (rom_en) begin rom_held <= rom_addr; rom_valid <= 1'b1; end
-            // The RAM has one port: a write leaves its output undefined.
-            if (ram_en) begin ram_held <= ram_addr; ram_valid <= !wr; end
+            // The RAM has one port: a write leaves its output undefined, and a word
+            // read for the block mover replaces the one the CPU had.
+            if (ram_en) begin ram_held <= ram_addr; ram_valid <= ram_we == 2'b00; end
         end
     end
 endmodule
