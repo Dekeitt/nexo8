@@ -16,6 +16,10 @@ report_checks -path_delay max -path_group inside -corner slow -format full
 report_check_types -max_slew -max_capacitance -violators
 report_design_area
 if {$activity != ""} {
+    # The benches run at 10 ns per cycle, whatever the period of the design. With another clock
+    # here, the clock tree would be counted at one rate and the rest of the cells at another.
+    create_clock -name clk -period 10 [get_ports clk]
+    set_propagated_clock [all_clocks]
     read_vcd -scope $scope $activity
     report_activity_annotation
 }

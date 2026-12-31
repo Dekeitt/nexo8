@@ -9,7 +9,7 @@ netlist; `idle` or `scene` say what the VCD records.
 
     python3 hardware/asic/gate_check.py --chip build/asic-chip build/nexoos.hex [idle build/idle.vcd]
 """
-import os, random, re, subprocess, sys, tempfile
+import os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,6 +57,15 @@ def chip(block, rom, what=None, vcd=None):
         for job in jobs:
             log = job.communicate()[0]
             if job.returncode or "STEPS" not in log: raise SystemExit(log[-600:])
+        if vcd:  # The power tool counts time from zero, not from the first change written down.
+            with open(vcd, "rb") as old, open(folder / "vcd", "wb") as new:
+                start = None
+                for line in old:
+                    if line[:1] == b"#":
+                        start = int(line[1:]) if start is None else start
+                        line = b"#%d\n" % (int(line[1:]) - start)
+                    new.write(line)
+            shutil.move(folder / "vcd", vcd)
         print(log.split("- hardware")[0] + ("" if vcd else "PASS: three times, the gates equal the RTL in every cycle"))
 
 def main():

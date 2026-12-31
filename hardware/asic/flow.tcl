@@ -31,6 +31,10 @@ if {$chip} {
     # Long wires go high up, over the SRAM blocks too, and leave the lower layers to the cells.
     set_routing_layers -signal met1-met5 -clock met3-met4
     foreach {layers kept} {met1-met2 0.1 met3-met5 0.05} { set_global_routing_layer_adjustment $layers $kept }
+    # Per micron, as extracted from a first layout: twice what the technology file gives.
+    foreach {layer kiloohms picofarads} {met1 1.78e-3 1.70e-4 met2 1.56e-3 1.57e-4 met3 1.84e-4 2.23e-4 met4 2.08e-4 1.91e-4 met5 5.8e-5 2.43e-4} {
+        set_layer_rc -layer $layer -resistance $kiloohms -capacitance $picofarads
+    }
 } else {
     set_routing_layers -signal met1-met4 -clock met3-met4
 }
@@ -45,7 +49,8 @@ repair_timing -setup
 detailed_placement
 
 repair_clock_inverters
-clock_tree_synthesis -buf_list {sky130_fd_sc_hd__clkbuf_4 sky130_fd_sc_hd__clkbuf_8} -root_buf sky130_fd_sc_hd__clkbuf_4
+set buffers [expr {$chip ? {sky130_fd_sc_hd__clkbuf_8 sky130_fd_sc_hd__clkbuf_16} : {sky130_fd_sc_hd__clkbuf_4 sky130_fd_sc_hd__clkbuf_8}}]
+clock_tree_synthesis -buf_list $buffers -root_buf [lindex $buffers 0]
 # It gives every gated clock a tree of three buffers or more. The gate itself can drive its few registers.
 foreach gate [get_cells -quiet clock_gate_*] {
     set name [get_property $gate full_name]
@@ -85,7 +90,9 @@ if {$chip} {
 global_route -congestion_iterations 50
 if {$chip} {
     # The wires are longer than the placement foresaw. Repair again, now with their real paths.
-    foreach repair {{repair_design -slew_margin 20 -cap_margin 20} {repair_timing -setup -setup_margin 0.1} {repair_timing -hold -hold_margin 0.25}} {
+    set shape {repair_design -slew_margin 30 -cap_margin 30}
+    set early {repair_timing -hold -hold_margin 0.25}
+    foreach repair [list $shape {repair_timing -setup -setup_margin 0.1} $early $shape $early] {
         estimate_parasitics -global_routing
         {*}$repair
         global_route -start_incremental -allow_congestion

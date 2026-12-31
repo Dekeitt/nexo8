@@ -52,11 +52,12 @@ Un registro gasta en cada ciclo aunque no cambie. Los que comparten condición d
 
 | Energía por ciclo, caso típico | Trabajando (Atom) | Dormida |
 |---|---:|---:|
-| Publicado antes (ISA v0.3) | 23,6 pJ | sin medir |
-| Sin los puertos de observación | 16,5 pJ | 9,2 pJ |
-| Y con amplificadores de reloj más pequeños | 14,9 pJ | 7,7 pJ |
+| Con ISA v0.3 | al menos 23,6 pJ | sin medir |
+| Sin los puertos de observación | 20,2 pJ | 12,9 pJ |
+| Y con amplificadores de reloj más pequeños | 18,0 pJ | 10,8 pJ |
 | **Y con cortes de reloj** | **11,0 pJ** | **0,03 pJ** |
 
+- Las tres primeras filas están corregidas: antes el árbol de reloj se contaba a un ritmo menor que el resto. Los 20,2 y 12,9 pJ se han deducido de la medida original, no se han vuelto a medir.
 - 11 cortes para 134 registros. El RTL no contiene ninguno: los pone [`run.py`](../hardware/asic/run.py), así que la FPGA no cambia.
 - En el RTL, cada registro tiene ahora una condición clara. La mitad alta del PC y de la dirección solo se escribe al cambiar de página o saltar, y el operando no se carga con los códigos de operación. En la FPGA son 2.741 celdas, 6 menos.
 - El corte general usa la señal `quiet`. Está demostrado, no solo probado, que cuando vale 1 no cambia ningún registro (`tests/formal.sh`).
@@ -75,24 +76,24 @@ Precios publicados, consultados el 31-12-2026, sin impuestos ni envío.
 
 | Opción | Memoria | ¿Cabe? | Precio |
 |---|---|---|---:|
-| [ChipFoundry](https://chipfoundry.io/chipignite), SKY130, 15 mm² | 48 KiB en 24 bloques de 2 KiB: 6,8 mm² | Sí, unos 8 mm² en total | 14.950 $ |
+| [ChipFoundry](https://chipfoundry.io/chipignite), SKY130, 15 mm² | 40 KiB en 5 bloques de 8 KiB, más la ROM en puertas | Sí, 3,3 mm² en total | 14.950 $ |
 | [wafer.space](https://wafer.space), GF180, 1 × 1 | Bloques de 5 V: 40 KiB como máximo | No | 8.000 $ |
 | Igual | Bloques de 3,3 V: 108 KiB como máximo | Sí; los 5 bloques de la GPU necesitan un rediseño | 8.000 $ |
 | [Tiny Tapeout](https://tinytapeout.com/faq/), solo la CPU | Fuera del chip | De 2 a 4 parcelas de ~0,016 mm² | 70–80 € por parcela más el kit, unos 300 €, [según terceros](https://github.com/pmnmalo/Silinx/issues/11108) |
 
-Los tamaños salen de los archivos publicados de cada bloque: [SKY130](https://github.com/efabless/sky130_sram_macros), 0,285 mm² por 2 KiB; [GF180](https://github.com/google/globalfoundries-pdk-ip-gf180mcu_fd_ip_sram), 0,209 mm² por 512 bytes.
+El tamaño de cada bloque es el publicado: SKY130, 0,450 mm² por 8 KiB (ver [arriba](#la-máquina-completa-en-sky130)); [GF180](https://github.com/google/globalfoundries-pdk-ip-gf180mcu_fd_ip_sram), 0,209 mm² por 512 bytes.
 
 ## Qué cambiar en el diseño
 
 | Punto | Estado |
 |---|---|
 | Valores iniciales de la FPGA | Ningún registro depende de ellos |
-| ROM | Se carga con el bitstream. En un chip: ROM fija, o RAM y un cargador desde flash |
+| ROM | Hecha con puertas: 0,05 mm² de celdas. Cambiar NexoOS exige otro chip |
 | PLL | No existe en el chip: entrar con 25,175 MHz y dividir entre 2 |
-| RAM y vídeo | Un acceso por ciclo: encajan en bloques simples |
-| Líneas y paleta de la GPU | Lectura y escritura a la vez: bloques de dos puertos o repartir los accesos |
+| RAM y vídeo | Hechas: 5 bloques de 8 KiB y 64 bits, un acceso por ciclo |
+| Líneas y paleta de la GPU | Hechas con registros. Ocupan tres cuartas partes de las celdas: un bloque de dos puertos las reduciría mucho |
 | Pruebas de fábrica | Faltan cadena de exploración y prueba de memorias |
-| Frecuencia y energía | Datos solo de la CPU; faltan los del SoC con sus memorias |
+| Frecuencia y energía | Falta el modelo real de los bloques de memoria: tiempos, patillas y consumo |
 
 ## Riesgos
 
