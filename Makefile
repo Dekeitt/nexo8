@@ -12,6 +12,7 @@ test:
 	$(PYTHON) tests/rtl_equivalence.py
 	$(PYTHON) tests/soc_integration.py
 	$(PYTHON) tests/os_integration.py
+	$(PYTHON) tests/apps_integration.py
 	$(PYTHON) tests/events_integration.py
 	$(PYTHON) tests/gpu_integration.py
 
@@ -20,6 +21,7 @@ test-soc:
 
 test-os:
 	$(PYTHON) tests/os_integration.py
+	$(PYTHON) tests/apps_integration.py
 	$(PYTHON) tests/events_integration.py
 
 test-gpu:

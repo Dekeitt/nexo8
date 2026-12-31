@@ -77,6 +77,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y iverilog
       - name: UART RX, timer and pin-level OS execution
         run: python3 tests/os_integration.py
+      - name: A game loaded and played through the pins
+        run: python3 tests/apps_integration.py
       - name: Precise IRQ context, event loop and WFE
         run: python3 tests/events_integration.py
   gpu:

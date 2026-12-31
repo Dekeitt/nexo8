@@ -1,4 +1,4 @@
-; NexoOS 0.4, original bare-metal ROM monitor. Keep the ABI entries fixed.
+; NexoOS 0.5, original bare-metal ROM monitor. Keep the ABI entries fixed.
   JMP boot
   JMP putc       ; 0003: A byte, returns A/X unchanged
   JMP getc       ; 0006: byte in A, C=1 success, C=0 RX error; preserves X
@@ -166,6 +166,10 @@ commands:
   .ascii "load"
   .byte 0
   .word do_load
+  .byte 5
+  .ascii "loadw"
+  .byte 0
+  .word do_load
   .byte 3
   .ascii "run"
   .byte 0
@@ -233,6 +237,7 @@ do_time:
   LDX ms_text - text0
   CALL print0
   JMP prompt
+; `load` sends one byte of length, `loadw` two: the low one, then the high one.
 do_load:
   LDI 0
   STA 0x2023          ; invalidate previous application
@@ -240,27 +245,69 @@ do_load:
   CALL print1
   CALL getc
   JNC rx_error
-  CMP 0
-  JZ bad_load
-  STA 0x2021          ; remaining bytes, 1..255
+  STA 0x2021          ; remaining bytes, 1..7680
   CALL putc           ; echo length
+  LDI 0
+  STA left1
+  LDA length
+  CMP 5
+  JNZ load_length
+  CALL getc
+  JNC rx_error
+  STA left1
+  CALL putc
+load_length:
+  LDA left1
+  ORM 0x2021
+  JZ bad_load
+  LDA left1
+  CMP 0x1e
+  JNC load_copier
+  JNZ bad_load
+  LDA 0x2021
+  JNZ bad_load
+load_copier:          ; there are no pointers: the store is a routine in RAM whose
+  LDX 0               ; page is patched
+load_copy:
+  LDAX copier
+  STAX store
+  INX
+  TXA
+  CMP 7
+  JNZ load_copy
   LDX 0
 load_loop:
   CALL getc
   JNC rx_error
-  STAX 0x2100
-  LDAX 0x2100         ; exact RAM readback for host verification
+  CALL store          ; exact RAM readback for host verification
   CALL putc
   INX
+  JNZ load_count
+  LDA store + 2
+  ADD 1
+  STA store + 2
+  STA store + 5
+load_count:
+  LDA 0x2021
+  JNZ load_low
+  LDA left1
+  SUB 1
+  STA left1
+load_low:
   LDA 0x2021
   SUB 1
   STA 0x2021
+  ORM left1
   JNZ load_loop
   LDI 1
   STA 0x2023
   LDX loaded_text - text1
   CALL print1
   JMP prompt
+copier:
+  STAX 0x2100
+  LDAX 0x2100
+  RET
 bad_load:
   LDX err_load - text1
   CALL print1
@@ -489,13 +536,13 @@ print1:
   RET
 text0:
 help_text:
-  .ascii "help info mem time load run halt\r\njobs [0-3] | save 0/1 text | cat 0/1\r\ndel 0/1 | ls | cls\r\n"
+  .ascii "help info mem time load loadw run halt\r\njobs [0-3] | save 0/1 text | cat 0/1\r\ndel 0/1 | ls | cls\r\n"
   .byte 0
 info_text:
   .ascii "Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB\r\nVIDEO 32KiB\r\n"
   .byte 0
 mem_text:
-  .ascii "SYS 64B APP 256B STACK 256B FREE 7616B\r\n"
+  .ascii "SYS 64B VARS 192B APP 7680B STACK 256B\r\n"
   .byte 0
 ms_text:
   .ascii " ms (hex, mod 65536)\r\n"
@@ -506,10 +553,10 @@ err_long:
 err_rx:
   .ascii "ERR RX; retry\r\n"
   .byte 0
+text1:
 missing_text:
   .ascii "ERR empty\r\n"
   .byte 0
-text1:
 err_cmd:
   .ascii "ERR command\r\n"
   .byte 0
@@ -517,7 +564,7 @@ storage_error:
   .ascii "ERR storage\r\n"
   .byte 0
 banner:
-  .ascii "NexoOS 0.4\r\n"
+  .ascii "NexoOS 0.5\r\n"
   .byte 0
 err_load:
   .ascii "ERR length\r\n"
@@ -569,6 +616,9 @@ length = 0x203a
 line_at = 0x203b
 table_at = 0x203c
 wanted = 0x203d
+; Loader: high byte of the remaining length, and its routine in RAM (7 bytes).
+left1 = 0x203e
+store = 0x2040
 fram_lo = 0xff08
 fram_hi = 0xff09
 fram_io = 0xff0a
@@ -672,8 +722,8 @@ del_parse:
   STA newlen
   JMP fs_write
 fs_missing:
-  LDX missing_text - text0
-  CALL print0
+  LDX missing_text - text1
+  CALL print1
   JMP prompt
 
 fs_slot:

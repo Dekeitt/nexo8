@@ -27,15 +27,15 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(ROM[0:24:3], bytes([0x30])*8)
         cpu = CPU(MonitorBus(ROM))
         peak = drive(cpu, prompt=True)
-        self.assertEqual(cpu.bus.output, b"NexoOS 0.4\r\nnexo> ")
+        self.assertEqual(cpu.bus.output, b"NexoOS 0.5\r\nnexo> ")
         self.assertLessEqual(peak, 256)
 
     def test_command_console(self):
         _,out = self.execute(b"run\rhelp\rinfo\r\nmem\rtime\rhelx\x08p\rhelpX\r" + b"x"*32 + b"\rhalt\r")
         self.assertIn(b"ERR no app\r\n",out)
-        self.assertEqual(out.count(b"help info mem time load run halt\r\n"),2)
+        self.assertEqual(out.count(b"help info mem time load loadw run halt\r\n"),2)
         self.assertIn(b"Nexo8 8-bit CPU; ROM 8KiB; RAM 8KiB",out)
-        self.assertIn(b"FREE 7616B",out)
+        self.assertIn(b"APP 7680B",out)
         self.assertRegex(out,rb"[0-9A-F]{4} ms \(hex, mod 65536\)")
         self.assertIn(b"ERR command\r\n",out)
         self.assertIn(b"ERR line too long\r\n",out)
@@ -119,11 +119,11 @@ class FakeSerial:
         return bytes(self.response.popleft() for _ in range(min(n,len(self.response))))
     def write(self,data):
         self.writes.append(data)
-        if data==b"load\r":
-            self.response.extend(b"load\r\nREADY\r\n")
+        if data in (b"load\r",b"loadw\r"):
+            self.response.extend(data+b"\nREADY\r\n")
         else:
             self.response.extend(bytes([data[0]^1]) if self.corrupt else data)
-            if len(self.writes)==len(self.image)+2:
+            if len(self.writes)==len(self.image)+(2 if len(self.image)<256 else 3):
                 self.response.extend(b"\r\nLOADED\r\n"+PROMPT)
 
 
@@ -132,10 +132,14 @@ class ProtocolTests(unittest.TestCase):
         port=FakeSerial(APP)
         self.assertEqual(upload(port,APP),len(APP))
         self.assertEqual(b"".join(port.writes[1:]),bytes([len(APP)])+APP)
+    def test_long_upload(self):
+        image=bytes(n%251 for n in range(1000)); port=FakeSerial(image)
+        self.assertEqual(upload(port,image),1000)
+        self.assertEqual(b"".join(port.writes),b"loadw\r"+bytes([0xe8,3])+image)
     def test_mismatch_refused(self):
         with self.assertRaises(IOError):
             upload(FakeSerial(APP,True),APP)
     def test_bounds(self):
-        for size in (0,256):
+        for size in (0,7681):
             with self.assertRaises(ValueError):
                 upload(FakeSerial(b""),bytes(size))

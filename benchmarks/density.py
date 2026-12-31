@@ -1,7 +1,8 @@
 """What each version of the ISA saves on real code, and what others would save.
 
-Two programs: Atom (firmware/atom.asm), and NexoOS (os/nexoos.asm) in the session of
-tests/os_integration.py. The first table is measured: the same source, executed. The
+Three programs: Atom (firmware/atom.asm), NexoOS (os/nexoos.asm) in the session of
+tests/os_integration.py, and Snake (os/apps/snake.asm) in the game of
+tests/apps_integration.py, without the monitor that loads it. The first table is measured: the same source, executed. The
 second prices encodings on ISA v0.2 without executing them. On this core one byte
 fetched or one access is one cycle, so cycles exclude memory waits and the UART.
 """
@@ -14,15 +15,32 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from emulator.nexo8 import DATA_PAGE, DECODE, JUMPS, Bus, CPU
 from emulator.nexo8_os import MonitorBus
+from apps_integration import play
 from benchmarks.v01 import lower, v02
 from os_integration import session
 from tools.assemble import assemble, assemble_with_labels
+from tools.play import APP_ORIGIN, APP_SIZE, Player
 
+GAME = play(3)[0]
 DATA = {"LDA", "STA", "ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"}
 
 
-def profile(source, monitor=False):
-    """Instructions [(address, name, operand, length)], times executed, and the CPU."""
+class Counting(CPU):
+    """Counts how many times each instruction runs, and the bus cycles of an address range."""
+    def __init__(self, bus, start=0):
+        super().__init__(bus)
+        self.times, self.start, self.cycles = Counter(), start, 0
+
+    def step(self):
+        pc, before, counted = self.pc, self.bus.reads + self.bus.writes, not self.sleeping
+        super().step()
+        if pc >= self.start:
+            self.times[pc] += counted
+            self.cycles += self.bus.reads + self.bus.writes - before
+
+
+def profile(source, program):
+    """Instructions [(address, name, operand, length)], and the CPU that executed them."""
     lines, count = [], 0
     for line in source.splitlines():
         code = re.sub(r"^\s*\w+:", "", line.split(";")[0]).strip()
@@ -32,21 +50,29 @@ def profile(source, monitor=False):
             lines.append(f"site_{count}:")
             count += 1
         lines.append(line)
-    image, labels = assemble_with_labels("\n".join(lines))
+    image, labels = assemble_with_labels(
+        "\n".join(lines), origin=APP_ORIGIN if program == "Snake" else 0, max_size=APP_SIZE)
     code = []
     for n in range(count):
         pc = labels[f"site_{n}"]
-        name, width = DECODE[image[pc]]
-        code.append((pc, name, int.from_bytes(image[pc + 1:pc + 1 + width], "little"), 1 + width))
+        at = pc - (APP_ORIGIN if program == "Snake" else 0)
+        name, width = DECODE[image[at]]
+        code.append((pc, name, int.from_bytes(image[at + 1:at + 1 + width], "little"), 1 + width))
+    if program == "Snake":
+        player = Player(image, cpu=lambda bus: Counting(bus, APP_ORIGIN))
+        for key in GAME:
+            if key:
+                player.cpu.bus.incoming.append(key)
+                player.settle()
+            player.frame()
+        return code, player.cpu, bytes(player.gpu.vram)
     app = assemble((ROOT / "os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)
-    cpu, times = CPU(MonitorBus(image, session(app)) if monitor else Bus(image)), Counter()
+    cpu = Counting(MonitorBus(image, session(app)) if program == "NexoOS" else Bus(image))
     while not cpu.halted:
-        if not cpu.sleeping:
-            times[cpu.pc] += 1
         cpu.step()
-        if monitor:
+        if program == "NexoOS":
             cpu.bus.update_ticks(cpu.retired // 100)
-    return code, times, cpu
+    return code, cpu, bytes(cpu.bus.output)
 
 
 def candidates(code):
@@ -81,35 +107,33 @@ def candidates(code):
 
 
 def main():
-    atom, nexoos = (ROOT / "firmware/atom.asm").read_text(), (ROOT / "os/nexoos.asm").read_text()
-    old, routines = lower(atom)
-    versions = [("Atom", "v0.1", old, False), ("Atom", "v0.2", v02(atom), False),
-                ("Atom", "v0.3", atom, False), ("NexoOS", "v0.2", v02(nexoos), True),
-                ("NexoOS", "v0.3", nexoos, True)]
-    results, outputs = {}, {}
+    sources = {name: (ROOT / path).read_text() for name, path in (
+        ("Atom", "firmware/atom.asm"), ("NexoOS", "os/nexoos.asm"), ("Snake", "os/apps/snake.asm"))}
+    old, routines = lower(sources["Atom"])
+    versions = [("Atom", "v0.1", old)] + [(name, isa, text) for name, source in sources.items()
+                                          for isa, text in (("v0.2", v02(source)), ("v0.3", source))]
+    results, outputs, before = {}, {}, {}
     print("Measured (Atom on the W65C02: 498 B with its data)")
     print(f"{'program':8}{'ISA':6}{'code B':>7}{'instructions':>14}{'cycles':>9}{'code':>8}{'cycles':>8}")
-    for program, isa, source, monitor in versions:
-        code, times, cpu = results[program, isa] = profile(source, monitor)
+    for program, isa, source in versions:
+        code, cpu, output = results[program, isa] = profile(source, program)
         size = sum(site[3] for site in code) + (routines if isa == "v0.1" else 0)
-        cycles = cpu.bus.reads + cpu.bus.writes
         # The clock of NexoOS advances with instructions, which do not change with v0.3.
-        assert cpu.bus.output == outputs.setdefault(program, cpu.bus.output)
-        change = "" if isa == versions[0][1] or (program, isa) == ("NexoOS", "v0.2") else (
-            f"{100 * size / before[0] - 100:7.1f}%{100 * cycles / before[1] - 100:7.1f}%")
-        print(f"{program:8}{isa:6}{size:7}{cpu.retired:14}{cycles:9} {change}")
-        before = size, cycles
+        assert output == outputs.setdefault(program, output)
+        change = "" if program not in before else "".join(
+            f"{100 * now / then - 100:7.1f}%" for now, then in zip((size, cpu.cycles), before[program]))
+        print(f"{program:8}{isa:6}{size:7}{sum(cpu.times.values()):14}{cpu.cycles:9} {change}")
+        before[program] = size, cpu.cycles
 
-    print(f"\n{'Priced on v0.2 (* now in v0.3)':32}" + "".join(
-        f"{p + ' sites':>13}{'bytes':>8}{'cycles':>8}" for p in ("Atom", "NexoOS")))
-    columns = {p: (candidates(results[p, "v0.2"][0]), *results[p, "v0.2"]) for p in ("Atom", "NexoOS")}
+    print(f"\n{'Priced on v0.2 (* now in v0.3)':30}" + "".join(
+        f"{p + ' sites':>13}{'bytes':>8}{'cycles':>8}" for p in sources))
+    columns = {p: (candidates(results[p, "v0.2"][0]), *results[p, "v0.2"][:2]) for p in sources}
     for name in columns["Atom"][0]:
-        text = f"{name:32}"
-        for sites, code, times, cpu in columns.values():
-            saved = sites[name]
-            size, cycles = sum(site[3] for site in code), cpu.bus.reads + cpu.bus.writes
+        text = f"{name:30}"
+        for sites, code, cpu in columns.values():
+            saved, size = sites[name], sum(site[3] for site in code)
             text += (f"{len(saved):13}{-100 * sum(s[0] for s in saved) / size:7.1f}%"
-                     f"{-100 * sum(s[1] * times[s[2]] for s in saved) / cycles:7.1f}%")
+                     f"{-100 * sum(s[1] * cpu.times[s[2]] for s in saved) / cpu.cycles:7.1f}%")
         print(text)
 
 

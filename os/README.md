@@ -1,4 +1,4 @@
-# NexoOS 0.4 — monitor ROM y servicios cooperativos
+# NexoOS 0.5 — monitor ROM y servicios cooperativos
 
 Sistema mínimo original para la ISA Nexo8 v0.3. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Incluye dos trabajos cooperativos estáticos y almacenamiento de dos archivos. **No** es todavía un SO multitarea general, ni ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
@@ -25,7 +25,8 @@ Crear `build/` antes si no existe. El emulador es funcional (UART sin retardos y
 | `del 0` / `del 1` | Borrado lógico mediante registro vacío, no borrado seguro |
 | `ls` | Longitudes hex por archivo; 00 = vacío |
 | `cls` | Restaura y borra la pantalla |
-| `load` | Carga binaria con eco de lectura de RAM |
+| `load` | Carga binaria con eco de lectura de RAM, 1–255 bytes |
+| `loadw` | Igual, con la longitud en 2 bytes (bajo, alto): 1–7680 |
 | `run` | CALL 2100h si se ha cargado una aplicación |
 | `halt` | HLT, reiniciar placa para volver al monitor |
 
@@ -35,14 +36,14 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (2739 B, 768 de ellos la fuente) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (2832 B, 768 de ellos la fuente) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
-| 2040–20FF | 192 | Libre |
-| 2100–21FF | 256 | Página de aplicación, carga 1–255 bytes |
-| 2200–3EFF | 7424 | Libre |
+| 2040–2046 | 7 | Rutina del cargador; libre después |
+| 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md) |
+| 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |
 | 3F00–3FFF | 256 | Reserva de pila descendente, SP inicial 4000h |
 
-RAM libre fuera de las reservas: 7616 B (92,97%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. De las instrucciones que añadió la ISA v0.2, el monitor utiliza WFE y DI; utiliza también las que [operan A con memoria](../docs/memory-alu.md). Mantiene ABI y páginas existentes.
+RAM para la aplicación: 7872 B (96%). No es un heap ni un gestor de memoria; la reserva de pila es contractual, no un límite físico adicional. De las instrucciones que añadió la ISA v0.2, el monitor utiliza WFE y DI; utiliza también las que [operan A con memoria](../docs/memory-alu.md). Mantiene ABI y páginas existentes.
 
 ## ABI v0.1 experimental
 
@@ -69,7 +70,19 @@ python3 -m pip install pyserial
 python3 tools/upload_app.py /dev/ttyUSB1 build/hello-app.bin
 ```
 
-El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco; envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
+El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco (`loadw` y dos bytes si la aplicación es mayor); envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
+
+### Serpiente
+
+![Serpiente](../docs/img/snake.png)
+
+`os/apps/snake.asm`, 942 B. Teclas `w a s d`, `q` sale y `r` repite. El tablero es el propio mapa de texto, la comida es un sprite y la CPU duerme entre fotogramas: en el más cargado está despierta 1.016 de 210.000 ciclos. Sin placa, se puede jugar una partida escrita y ver el resultado:
+
+```sh
+python3 tools/play.py os/apps/snake.asm --frames 60 --keys 20:w --png build/snake.png
+```
+
+La prueba `tests/apps_integration.py` la carga por los pines de la UART en el SoC simulado, juega y compara toda la RAM de vídeo con el emulador.
 
 [Resultados M3 inicial](../docs/m3-validation.md) y [benchmark de NexoOS 0.2 (M3.2)](../docs/m32-validation.md).
 
