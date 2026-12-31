@@ -1,6 +1,6 @@
 # M6: Nexo8 como chip
 
-**Conclusión: es viable, pero no toca todavía.** La lógica es diminuta; casi todo el chip sería memoria. La CPU ya está colocada y conectada en SKY130 (130 nm): 0,026 mm², 91 MHz en el peor caso y 11 pJ por ciclo; dormida, 0,03. Son resultados de herramienta, no de un chip. Antes hay que ver el diseño funcionando en una placa.
+**Conclusión: es viable, pero no toca todavía.** La máquina completa (CPU, GPU, RAM, vídeo y NexoOS en ROM) ya está colocada y conectada en SKY130 (130 nm): 3,7 mm², a la misma velocidad que la placa y con 1,6 a 1,9 mW dibujando. Tres cuartas partes del chip son memoria, y de esos bloques solo se conoce el tamaño; el resto es supuesto. Son resultados de herramienta, no de un chip. Antes hay que ver el diseño funcionando en una placa.
 
 ## Tamaño, sin contar con un proceso
 
@@ -23,6 +23,46 @@ Con Yosys 0.33; la versión del CI da un 4 % menos. No incluye memorias, árbol 
 
 Los 1,4 KiB de la GPU hechos con registros costarían unas 68.000 NAND2: cinco veces toda la lógica.
 
+## La máquina completa en SKY130
+
+![Nexo8 completo conectado en SKY130](img/chip-sky130.png)
+
+| | Resultado |
+|---|---:|
+| Tamaño, sin el marco de patillas | 1,98 × 1,85 mm = 3,66 mm² |
+| Memoria: 5 bloques de 8 KiB | 2,25 mm² |
+| Celdas, incluida la ROM con NexoOS 0.8 | 0,40 mm² |
+| Reloj | 12,56 MHz, el de la placa; sobran 8 ns de 79,6 en el peor caso (100 °C, 1,60 V) |
+| Esperando una tecla, sin las memorias | 53 pJ por ciclo: 0,66 mW |
+| Dibujando texto, teselas y sprites, sin las memorias | 124 pJ por ciclo: 1,56 mW |
+| Dibujando, con las memorias (estimación) | 128–155 pJ por ciclo: 1,6–1,9 mW |
+
+**Comprobado**
+
+- 0 infracciones de reglas según el rutador, 0 avisos de antena, alimentación conectada y tiempos cumplidos en los tres casos. Una sola patilla pasa del límite de carga supuesto para las memorias, un 7 %.
+- Las puertas ya conectadas van a la par del RTL ciclo a ciclo: NexoOS arranca, carga un programa del disco y dibuja una escena. Son 431.989 ciclos, tres veces, cada una con otro contenido inicial en memorias y registros. Al final las memorias coinciden.
+- Todas las pruebas del SoC, la GPU, los eventos, NexoOS y las aplicaciones pasan también con las memorias del chip, y las aplicaciones tardan los mismos ciclos.
+
+**Supuesto**
+
+- **Bloques de memoria.** El tamaño es el publicado de `sky130_sram_8kbyte_1rw_64x1024_8` ([ISCAS 2023, tabla I](https://escholarship.org/uc/item/9dc0v8g3)). Ese bloque se llegó a fabricar, pero el artículo no da medidas suyas. Los márgenes de escritura son los de uno de 1 KiB [simulado por su mismo grupo](https://escholarship.org/uc/item/6118z9jc). La posición de las patillas y el tiempo de lectura (el triple que el de 1 KiB) los he supuesto yo.
+- **Su energía.** No hay cifra publicada. El margen va de lo que gasta una lectura en el de 1 KiB, 10,6 pJ, a ocho veces más.
+- La medida de dibujo son 16 líneas visibles con la CPU parada. Como en la CPU, no cuenta pulsos espurios.
+
+**Cómo está hecho**
+
+- Vídeo y RAM usan bloques de 64 bits y una sola puerta. Para escribir un píxel se lee la palabra, se cambia y se devuelve en un ciclo libre. La GPU y los programas no lo notan ([`memory.sv`](../rtl/chip/memory.sv)).
+- La ROM son puertas, un circuito por bit. Uno solo para los ocho ahorra celdas, pero sus cables no cabían.
+- Los búferes de línea y la paleta son registros. 980 cortes paran el reloj de 8.909 de los 9.136.
+
+```sh
+python tools/rom_image.py os/nexoos.asm -o build/nexoos.hex
+python hardware/asic/run.py --pdk RUTA/sky130A --top nexo8_soc --rom build/nexoos.hex --period 79.6 --density 42 -o build/asic-chip
+python hardware/asic/gate_check.py --chip build/asic-chip build/nexoos.hex
+```
+
+Tarda algo más de una hora con 4 núcleos.
+
 ## La CPU en SKY130
 
 ![CPU Nexo8 conectada en SKY130](img/cpu-sky130.png)
@@ -44,7 +84,7 @@ La placa actual va a 12,56 MHz.
 - **Energía:** usa la actividad real de cada celda. No cuenta la memoria ni los pulsos espurios, ni el reloj fuera del bloque, así que es un mínimo.
 - **Sin cerrar:** no se han pasado las comprobaciones de fábrica (DRC y LVS sobre GDS). Falta la cadena de exploración, y con ella celdas de corte que admitan pruebas.
 
-La lógica de todo el SoC, sintetizada con las mismas celdas y sin memorias, ocupa 0,052 mm² de celdas; la de la GPU, 0,024 mm². No están colocadas.
+La lógica de todo el SoC, sin memorias, líneas ni paleta, ocupa 0,052 mm² de celdas; la de la GPU, 0,024 mm².
 
 ### Cortar el reloj
 
@@ -76,7 +116,7 @@ Precios publicados, consultados el 31-12-2026, sin impuestos ni envío.
 
 | Opción | Memoria | ¿Cabe? | Precio |
 |---|---|---|---:|
-| [ChipFoundry](https://chipfoundry.io/chipignite), SKY130, 15 mm² | 40 KiB en 5 bloques de 8 KiB, más la ROM en puertas | Sí, 3,3 mm² en total | 14.950 $ |
+| [ChipFoundry](https://chipfoundry.io/chipignite), SKY130, 15 mm² | 40 KiB en 5 bloques de 8 KiB, más la ROM en puertas | Sí, 3,7 mm² en total | 14.950 $ |
 | [wafer.space](https://wafer.space), GF180, 1 × 1 | Bloques de 5 V: 40 KiB como máximo | No | 8.000 $ |
 | Igual | Bloques de 3,3 V: 108 KiB como máximo | Sí; los 5 bloques de la GPU necesitan un rediseño | 8.000 $ |
 | [Tiny Tapeout](https://tinytapeout.com/faq/), solo la CPU | Fuera del chip | De 2 a 4 parcelas de ~0,016 mm² | 70–80 € por parcela más el kit, unos 300 €, [según terceros](https://github.com/pmnmalo/Silinx/issues/11108) |

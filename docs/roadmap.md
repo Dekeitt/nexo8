@@ -10,7 +10,7 @@
 | M3.3 | NexoOS 0.3, despacho cooperativo y FRAM | [Contrato y pruebas](m33-storage.md): [NexoFS 1](nexofs.md) (NexoOS 0.6): archivos con nombre, programas desde la FRAM, resistencia a cortes y [servicios para las aplicaciones](nexofs.md#desde-un-programa) (NexoOS 0.8). Prueba física pendiente |
 | M4 (digital validado) | [Nexo2D](gpu-m4.md): GPU 2D, DMA, vídeo y consola de NexoOS | Imagen idéntica al modelo hasta los pines, esperas acotadas y mejora medida; prueba en placa pendiente |
 | M5 (esquemático) | [PCB personalizada](../hardware/pcb/README.md) | Esquemático, ERC, BOM, alimentación y reloj hechos en borrador; faltan revisión, trazado, DRC, arranque y mediciones |
-| M6 (estudio previo) | [ASIC exploratorio](m6-asic.md): CPU colocada y conectada en SKY130; memorias, opciones y precios | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |
+| M6 (estudio previo) | [ASIC exploratorio](m6-asic.md): máquina completa colocada y conectada en SKY130, con bloques de memoria supuestos; opciones y precios | Benchmarks reproducibles; síntesis física, verificación y viabilidad económica antes de fabricar |
 
 ## Decisiones abiertas
 
