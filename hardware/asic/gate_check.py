@@ -49,7 +49,7 @@ def chip(block, rom, what=None, vcd=None):
         folder = Path(folder)
         (folder / "disk.hex").write_text("\n".join(f"{b:02x}" for b in disk({"scene": ("P", build((ROOT / "hardware/asic/scene.asm").read_text()))})))
         gates = core(block, folder, flat=not vcd, top="nexo8_soc")
-        subprocess.run(["verilator", "--binary", "--timing", "-j", "0", "-O3", "--x-assign", "unique", "--x-initial", "unique", *["--trace"] * bool(vcd),
+        subprocess.run(["verilator", "--binary", "--timing", "-j", "0", "-O3", "--x-assign", "unique", "--x-initial", "unique", *["--trace", "--trace-underscore", "--trace-depth", "3"] * bool(vcd),
             "-Wno-fatal", "-Wno-lint", "-Wno-style", "-Wno-MULTIDRIVEN", "--Mdir", str(folder / "sim"), "--top-module", "tb_chip",
             f'-GROM_FILE="{rom.resolve()}"', f'-GDISK_FILE="{folder}/disk.hex"', *CHIP.split(), str(gates)], cwd=ROOT, check=True, capture_output=True)
         options = [f"+VCD={vcd.resolve()}", f"+{what}"] if vcd else []
