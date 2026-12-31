@@ -26,6 +26,10 @@ Siguientes cargas: CRC, consola interactiva, movimiento de teselas, lectura de a
 
 Medido ejecutando `python3 benchmarks/run.py` con Python 3.12.16; las tres cargas comprobaron su salida. Los 28 B del boot incluyen código y mensaje de prueba, no un SO.
 
+## Máquina actual frente a M3
+
+`benchmarks/rtl.py` y `benchmarks/density.py`: [optimización](m1-optimization.md) e [ISA v0.2](memory-alu.md).
+
 ## Línea base RTL M1
 
 La validación diferencial registra ciclos, esperas, instrucciones y transacciones de bus reales de la simulación. Consultar [resultados M1](m1-validation.md) para el arranque a 234 ciclos sin espera y los demás perfiles; no son mediciones de potencia ni timing físico.

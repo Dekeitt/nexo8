@@ -1,8 +1,10 @@
+from itertools import product
 from pathlib import Path
 import unittest
 
 from emulator.nexo8 import CPU, Bus, Fault, RAM_BASE, RAM_END
-from tools.assemble import assemble
+from benchmarks.v01 import lower
+from tools.assemble import assemble, assemble_with_labels
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,6 +39,20 @@ class ReferenceTests(unittest.TestCase):
     def test_logic_preserves_carry(self):
         cpu = run("LDI 255\nADD 1\nOR 7\nAND 3\nXOR 3\nHLT")
         self.assertEqual((cpu.a, cpu.z, cpu.c), (0, True, True))
+
+    def test_memory_operand_equals_immediate(self):
+        values = (0, 1, 2, 0x55, 0x7F, 0x80, 0xAA, 0xFE, 0xFF)
+        for op in ("ADD", "SUB", "AND", "OR", "XOR", "CMP", "ADC"):
+            immediate = assemble(f"{op} 0\nHLT")
+            memory = assemble(f"{op}M 0x2100\nHLT")
+            for a, b, z, c in product(values, values, (False, True), (False, True)):
+                states = []
+                for image in (bytes([immediate[0], b, 1]), memory):
+                    cpu = CPU(Bus(image), a=a, x=9, z=z, c=c)
+                    cpu.bus.ram[0x100] = b
+                    cpu.run()
+                    states.append((cpu.a, cpu.x, cpu.z, cpu.c, cpu.sp, cpu.bus.ram[0x100]))
+                self.assertEqual(*states, (op, a, b, z, c))
 
     def test_indexed(self):
         cpu = run("LDX 5\nLDI 42\nSTAX 0x2000\nLDI 0\nLDAX 0x2000\nHLT")
@@ -90,6 +106,59 @@ class ReferenceTests(unittest.TestCase):
         for source in ("LDI 256", "JMP missing", "HLT 0", "x: NOP\nx: HLT"):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 assemble(source)
+
+    def test_equates(self):
+        self.assertEqual(assemble("PORT = 0x2010 ; name\nCOUNT = 3\nLDI COUNT\nSTA port"),
+                         b"\x10\x03\x12\x10\x20")
+        for source in ("A = 1\nA = 2", "A = 1\nA: HLT", "N = 256\nLDI N", "N = 0xzz"):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                assemble(source)
+
+
+class AtomTests(unittest.TestCase):
+    """firmware/atom.asm. OUTPUT is what AtomOS H01's own ROM (commit c30ddf2)
+    prints under py65 for the same keys, with and without a saved note."""
+
+    NOTE = b"9+.0-.7.+."
+    SESSION = (b"\r\n>e r s x ?\r\n>\r\n9+.0-.8\x08 \x087.+.\r\n>+\r\n>\r\n0AFF0708"
+               b"\r\n>\r\n9+.0-.7.+.\r\n>\r\n48+!A0-.\r\n>\r\n48+!A0-.\r\n>+"
+               b"\r\n>\r\n\tFF\r\n>")
+
+    def boot(self, records=bytes(128), keys=None):
+        image, labels = assemble_with_labels((ROOT / "firmware/atom.asm").read_text())
+        if keys is not None:
+            image = image[:labels["script"]] + keys + b"\0"
+        cpu = CPU(Bus(image))
+        cpu.bus.ram[0x100:0x180] = records
+        cpu.run()
+        return cpu
+
+    def test_session_matches_original(self):
+        self.assertEqual(self.boot().bus.output, self.SESSION)
+
+    def test_v01_translation_behaves_the_same(self):
+        cpu = CPU(Bus(assemble(lower((ROOT / "firmware/atom.asm").read_text())[0])))
+        cpu.run()
+        self.assertEqual(cpu.bus.output, self.SESSION)
+        self.assertEqual((cpu.retired, cpu.bus.reads + cpu.bus.writes), (2256, 6537))
+
+    def test_saved_note_survives_restart(self):
+        records = bytes(self.boot(keys=b"e" + self.NOTE + b"\rs").bus.ram[0x100:0x180])
+        for damage in (None, 0, 1, 2, 3, 4, 13):
+            with self.subTest(damage=damage):
+                image = bytearray(records)
+                if damage is not None:
+                    image[damage] ^= 1
+                output = self.boot(image, b"r").bus.output
+                self.assertEqual(self.NOTE in output, damage is None)
+
+    def test_newest_of_two_records_wins(self):
+        records = bytes(self.boot(keys=b"e1\rse2\rs").bus.ram[0x100:0x180])
+        self.assertEqual((records[0], records[64]), (0xA5, 0xA5))
+        self.assertIn(b"\r\n2\r\n", self.boot(records, b"r").bus.output)
+        torn = bytearray(records)
+        torn[64] = 0  # power lost before the second record was published
+        self.assertIn(b"\r\n1\r\n", self.boot(torn, b"r").bus.output)
 
 
 if __name__ == "__main__":

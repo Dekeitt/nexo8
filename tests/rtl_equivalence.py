@@ -1,10 +1,13 @@
 """Differential verification of Nexo8 RTL against its Python ISA reference.
 
-Runs exact, ordered bus/retirement/fault comparison at configurable wait states.
+Runs exact, ordered bus/retirement/fault comparison at configurable wait states
+on an ideal bus, and again on the SoC's bus with portable RAM and with SPRAM.
 Use --reference-only to validate the generated programs without an HDL simulator.
 """
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
+import os
 import random
 import re
 import shutil
@@ -81,16 +84,20 @@ def reference(rom):
     return bus.events, cpu, coverage
 
 
-def random_program(seed):
+MEMORY_ALU = ["ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"]
+
+
+def random_program(seed, memory_alu=False):
     rng = random.Random(seed)
     lines = ["LDX 0", "LDI 0"]
     for _ in range(80):
         op = rng.choice(["LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR",
                          "XOR", "CMP", "INX", "TAX", "TXA", "NOP",
-                         "LDA", "STA", "LDAX", "STAX", "stack", "call"])
+                         "LDA", "STA", "LDAX", "STAX", "stack", "call"]
+                        + MEMORY_ALU * memory_alu)
         if op in ("LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR", "XOR", "CMP"):
             lines.append(f"{op} {rng.randrange(256)}")
-        elif op in ("LDA", "STA", "LDAX", "STAX"):
+        elif op in ("LDA", "STA", "LDAX", "STAX") or op in MEMORY_ALU:
             lines.append(f"{op} {rng.randrange(0x2000, 0x2100):#x}")
         elif op == "stack":
             lines.extend(["PUSH", f"LDI {rng.randrange(256)}", "POP"])
@@ -157,7 +164,7 @@ def workloads():
     yield "illegal", bytes([0xff]), True
     yield "rom-write", assemble("STA 0"), True
     yield "unmapped-read", assemble("LDA 0x4000"), True
-    yield "unmapped-fetch", assemble("JMP 0xff02"), True
+    yield "unmapped-fetch", assemble("JMP 0xff08"), True
     yield "readonly-mmio", assemble("STA 0xff01"), True
     yield "writeonly-mmio", assemble("LDA 0xff00"), True
     yield "empty-pop", assemble("POP"), True
@@ -170,6 +177,42 @@ def workloads():
                                     "SUB 1\nJNZ loop\nPOP\nCALL 0"), True
     for seed in range(12):
         yield f"random-{seed:02}", assemble(random_program(seed)), False
+    # Everything above keeps its M1 position, hence its M1 wait-state seeds.
+    # Code in RAM that overwrites the very next byte, already read ahead.
+    # RAM: LDI 1 / STA 2005 / <ff, becomes HLT>
+    yield "overwrite-next", assemble(
+        "LDX 0\nloop: LDAX code\nSTAX 0x2000\nINX\nTXA\nCMP 6\nJNZ loop\n"
+        "JMP 0x2000\ncode: .byte 0x10,1,0x12,0x05,0x20,0xff"), False
+    # Load n, store n+1, load n+1: the data stream must not return a stale byte.
+    yield "overwrite-data", assemble(
+        "LDX 0\nloop: LDAX 0x2000\nADD 3\nSTAX 0x2001\nINX\nJNZ loop\nHLT"), False
+    # Sequential fetch across the ROM/RAM boundary and past the end of RAM.
+    yield "rom-to-ram", assemble("LDI 1\nSTA 0x2000\nJMP 0x1fff").ljust(8192, b"\0"), False
+    yield "ram-end-fetch", assemble("JMP 0x3fff"), True
+    # The last LDI executes in the same cycle whose fetch fails: A must still be 7.
+    yield "execute-into-fault", assemble(
+        "LDI 0x10\nSTA 0x3ffe\nLDI 7\nSTA 0x3fff\nLDI 0\nJMP 0x3ffe"), True
+    yield "indexed-page", assemble("LDI 7\nLDX 255\nSTAX 0x20ff\nLDI 0\nLDAX 0x20ff\n"
+                                   "LDA 0x21fe\nHLT"), False
+    yield "atom", assemble((ROOT / "firmware/atom.asm").read_text()), False
+    # Read-ahead must follow 1,000 sequential bytes, across every carry.
+    yield "straight-line", assemble("NOP\n" * 1000 + "HLT"), False
+    for seed in range(12, 40):
+        yield f"random-{seed:02}", assemble(random_program(seed)), False
+    # Every memory-operand instruction with RAM, ROM and MMIO operands, on both
+    # results of each flag. Each operand is stored just before it is used.
+    lines = []
+    for op in MEMORY_ALU:
+        for a, b in ((0x5A, 0xA5), (0xA5, 0x5B), (7, 7), (0, 1)):
+            lines += [f"LDI {b}", "STA 0x2345", f"LDI {a}", f"{op} 0x2345", "STA 0x3000",
+                      f"{op} table", f"{op} 0xff01"]
+    yield "memory-alu", assemble("\n".join(lines + ["HLT", "table: .byte 0x81"])), False
+    yield "memory-alu-unmapped", assemble("LDI 5\nADDM 0x4000"), True
+    yield "memory-alu-uart", assemble("LDI 5\nCMPM 0xff00"), True
+    yield "illegal-27", b"\x27", True
+    yield "illegal-2f", b"\x2f", True
+    for seed in range(40, 60):
+        yield f"random-{seed:02}", assemble(random_program(seed, True)), False
 
 
 def write_rom(path, rom):
@@ -210,6 +253,32 @@ def compare(name, expected, actual):
                          f"lengths: {len(want)}, {len(actual)}")
 
 
+SOC = ("rtl/soc/uart_tx.sv", "rtl/soc/uart_rx.sv", "rtl/soc/timer.sv",
+       "rtl/soc/memory.sv", "rtl/soc/bus.sv")
+
+
+def build(directory, core=("rtl/alu.sv", "rtl/cpu.sv")):
+    """Compile the ideal-bus bench."""
+    executable = Path(directory) / "bus.vvp"
+    iverilog("tb_cpu", executable, *core, "rtl/tb_cpu.sv")
+    return executable
+
+
+def build_soc(executable, rom_file, spram=0, core=("rtl/alu.sv", "rtl/cpu.sv"), soc=SOC):
+    """Compile the SoC bench. The ROM image is a parameter, hence fixed here."""
+    iverilog("tb_system", executable, f'-Ptb_system.ROM_FILE="{rom_file}"',
+             f"-Ptb_system.USE_SPRAM={spram}", *core, *soc,
+             "rtl/soc/tb_spram_model.sv", "rtl/tb_system.sv")
+    return executable
+
+
+def iverilog(top, executable, *arguments):
+    proc = subprocess.run(["iverilog", "-g2012", "-s", top, "-o", str(executable),
+                           *map(str, arguments)], cwd=ROOT, capture_output=True, text=True)
+    if proc.returncode:
+        raise AssertionError(proc.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference-only", action="store_true")
@@ -220,14 +289,11 @@ def main():
     if any(w < 0 or w > 100 for w in args.wait):
         parser.error("wait must be 0..100")
     coverage = set()
-    runs = 0
+    jobs = []
+    bus_seed = 0
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        executable = tmp / "cpu.vvp"
-        if not args.reference_only:
-            subprocess.run(["iverilog", "-g2012", "-s", "tb_cpu", "-o", str(executable),
-                            "rtl/alu.sv", "rtl/cpu.sv", "rtl/tb_cpu.sv"],
-                           cwd=ROOT, check=True)
+        ideal = None if args.reference_only else build(tmp)
         for name, rom, should_fault in workloads():
             expected, cpu, tested = reference(rom)
             coverage |= tested
@@ -238,29 +304,49 @@ def main():
                 assert cpu.c is True
             if name == "boot":
                 assert cpu.bus.output == b"NEXO8 BOOT\n"
+            if name == "execute-into-fault":
+                assert cpu.a == 7 and not cpu.z
+            if name.startswith("memory-alu-"):
+                assert cpu.a == 5 and not cpu.z and not cpu.c
             if name == "copy256":
                 assert cpu.bus.ram[256:512] == bytes(range(256))
             if args.reference_only:
                 print(f"REFERENCE {name}: {cpu.retired} retired, {len(expected)} events")
                 continue
-            rom_file = tmp / "program.hex"
+            rom_file = tmp / f"{name}.hex"
             write_rom(rom_file, rom)
             for wait in args.wait:
-                actual, stats = simulate(executable, rom_file, wait, seed=runs+1)
-                compare(f"{name}/wait={wait}", expected, actual)
-                cycles, retired, reads, writes, stalls, idle = stats
-                assert (retired, reads, writes) == (cpu.retired, cpu.bus.reads, cpu.bus.writes)
-                errors = sum(e.startswith("E ") for e in expected)
-                assert cycles == reads + writes + errors + stalls + idle
-                if wait == 0:
-                    assert stalls == 0, f"{name}: unexpected stalls"
-                print(f"PASS {name:16} wait={wait:2} cycles={cycles:7} "
-                      f"retired={retired:6} rd={reads:6} wr={writes:5} stalls={stalls:6}")
-                runs += 1
+                bus_seed += 1
+                jobs.append(("bus", name, rom_file, wait, bus_seed, expected, cpu))
+            for bench in ("sram", "spram"):
+                jobs.append((bench, name, rom_file, 0, 1, expected, cpu))
+
+        def run(job):
+            bench, name, rom_file, wait, seed, expected, cpu = job
+            executable = ideal if bench == "bus" else build_soc(
+                tmp / f"{bench}-{name}.vvp", rom_file, int(bench == "spram"))
+            actual, stats = simulate(executable, rom_file, wait, seed)
+            label = f"{bench}/{name}/wait={wait}"
+            compare(label, expected, actual)
+            cycles, retired, reads, writes, stalls, idle = stats
+            assert (retired, reads, writes) == (cpu.retired, cpu.bus.reads, cpu.bus.writes)
+            errors = sum(e.startswith("E ") for e in expected)
+            assert cycles == reads + writes + errors + stalls + idle
+            assert idle == 0, f"{label}: the core left the bus idle"
+            if bench == "bus" and wait == 0:
+                assert stalls == 0, f"{label}: unexpected stalls"
+            if bench != "bus" and name == "straight-line":
+                assert stalls == 1, f"{label}: read-ahead lost the stream"
+            return (f"PASS {bench:5} {name:16} wait={wait:2} cycles={cycles:7} "
+                    f"retired={retired:6} rd={reads:6} wr={writes:5} stalls={stalls:6}")
+
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            for line in pool.map(run, jobs):
+                print(line)
     assert coverage == set(ISA) - {"WFE", "IRET"}, f"missing opcode coverage: {set(ISA)-coverage}"
     print(f"Opcode retirement coverage: {len(coverage)}/{len(ISA)} (WFE/IRET exercised by event suite)")
     if not args.reference_only:
-        print(f"PASS: {runs} full differential simulations")
+        print(f"PASS: {len(jobs)} full differential simulations")
 
 
 if __name__ == "__main__":

@@ -46,6 +46,10 @@ Se liberan siete buffers globales a costa de 21 LC adicionales y una caída esti
 
 Artefacto [bitstream de NexoOS 0.2 con reloj explícito](https://github.com/Dekeitt/nexo8/actions/runs/52927894083/artifacts/18313989182) y [boot legacy](https://github.com/Dekeitt/nexo8/actions/runs/52927894083/artifacts/18314137059). Se generaron por separado; validación física pendiente.
 
+## Con la CPU sin ciclos muertos
+
+Las cifras anteriores son de la CPU multiciclo. Con la [CPU actual](m1-optimization.md) y la misma ROM, WFE sigue sin instrucciones ni transacciones en los 12.000 ciclos de reposo. De RX a pop pasan 18 ciclos (17 con polling), y la sesión completa tarda 561.013.
+
 ## Alcance
 
 IRQ no anidadas, WFE quiescente sin clock gating, bucle de eventos de demostración. Pendientes: scheduler general de NexoOS, almacenamiento persistente, programación y consumo físico, y evaluación de prefetch/pipeline con las ROM reales.

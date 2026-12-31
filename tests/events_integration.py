@@ -1,15 +1,82 @@
-"""Directed precise IRQ, real timer event loop and memory-mapped event semantics."""
+"""Directed and random precise IRQ, real timer event loop and memory-mapped events."""
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
+import random
 import tempfile
 from soc_integration import ROOT,SOURCES,run
 from test_events import CPU_PROGRAM
+from emulator.nexo8 import Bus,CPU
 from tools.assemble import assemble
 from tools.rom_image import rom_text
 
 
+class SampledBus(Bus):
+    """Shows the emulator the event line that the core sampled."""
+    cpu=None
+    line=False
+
+    @property
+    def event_pending(self):
+        return self.cpu.sleeping or self.line # only an event ends WFE
+
+
+def random_program(rng):
+    """Random main program and handler; the handler ends in IRET."""
+    simple=["INX","TAX","TXA","NOP","LDI {i}","LDX {i}","ADD {i}","ADC {i}","SUB {i}","AND {i}",
+            "OR {i}","XOR {i}","CMP {i}","LDA {m}","STA {m}","LDAX {m}","STAX {m}","ADDM {m}",
+            "ADCM {m}","SUBM {m}","CMPM {m}","PUSH\n POP","CALL sub","EI"]
+    def line(ops):
+        return " "+rng.choice(ops).format(i=rng.randrange(256),m=hex(0x2000+rng.randrange(64)))
+    def block(prefix,count,ops):
+        out=[]
+        for n in range(count):
+            if rng.random()<.15:
+                out.append(f" {rng.choice(['JZ','JNZ','JC','JNC','JMP'])} {prefix}{n}\n"
+                           f"{line(simple)}\n{prefix}{n}:")
+            else: out.append(line(ops))
+        return out
+    text=[" JMP main"]+[" NOP"]*12+["irq:"]
+    text+=block("h",rng.randrange(1,8),simple+["WFE"]*(rng.random()<.3))+[" IRET","sub:"]
+    text+=block("s",rng.randrange(3),[op for op in simple if op!="CALL sub"])+[" RET","main:"," EI","again:"]
+    text+=block("m",40,simple+["EI","WFE","DI"])+[" JMP again"]
+    return assemble("\n".join(text)+"\n")
+
+
+def check_random(exe,rom,image,seed):
+    lines=run(["vvp",str(exe),f"+ROM={rom}",f"+SEED={seed}"]).splitlines()
+    cpu=CPU(SampledBus(image)); cpu.bus.cpu=cpu; entries=0
+    traces=[line.split()[1:] for line in lines if line.startswith("R ")]
+    for n,trace in enumerate(traces):
+        cpu.bus.line=trace[-1]=="1"
+        shadow=cpu.shadow
+        cpu.step()
+        entries+=cpu.shadow is not None and cpu.shadow is not shadow
+        expected=(cpu.pc,cpu.sp,cpu.a,cpu.x,cpu.z,cpu.c,cpu.irq_enabled,cpu.irq_active)
+        actual=tuple(int(v,16) for v in trace[:-1])
+        assert actual==expected,(seed,n,actual,expected)
+    ram=bytes(int(v,16) for line in lines if line.startswith("M ") for v in line.split()[1:])
+    assert ram==bytes(cpu.bus.ram[:320]),(seed,"RAM")
+    return len(traces),entries
+
+
+def random_interrupts(tmp,count=200):
+    exe=tmp/"random.vvp"
+    run(["iverilog","-g2012","-s","tb_cpu_irq","-o",str(exe),
+         "rtl/alu.sv","rtl/cpu.sv","rtl/tb_cpu_irq.sv"])
+    def one(seed):
+        image=random_program(random.Random(seed)); rom=tmp/f"random{seed}.hex"
+        rom.write_text(rom_text(image),encoding="ascii")
+        return check_random(exe,rom,image,seed)
+    with ThreadPoolExecutor(os.cpu_count()) as pool: results=list(pool.map(one,range(1,count+1)))
+    retired,entries=map(sum,zip(*results))
+    assert entries>10*count and retired>100*count,(retired,entries)
+    print(f"PASS: {count} random programs, {entries} interrupts at random times, {retired} retirements equal to the emulator")
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
-        d=Path(d); rom=d/"irq.hex"; exe=d/"event.vvp"
+        d=Path(d); random_interrupts(d); rom=d/"irq.hex"; exe=d/"event.vvp"
         rom.write_text(rom_text(assemble(CPU_PROGRAM)),encoding="ascii")
         run(["iverilog","-g2012","-s","tb_cpu_events","-o",str(exe),
              f'-Ptb_cpu_events.ROM_FILE="{rom}"',"rtl/alu.sv","rtl/cpu.sv","rtl/tb_cpu_events.sv"])

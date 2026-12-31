@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**v0.1 experimental / M3** · CPU multiciclo, SoC RTL con ROM, RAM, UART TX/RX y temporizador, más [NexoOS 0.2](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md). IRQ y WFE implementadas ([contrato](docs/events-m3.md)); almacenamiento, scheduler general y programación/medición en placa física pendientes.
+**ISA v0.2 experimental / M3** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.2](os/README.md): monitor ROM interactivo y cargador de aplicaciones nativas. La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). Almacenamiento, scheduler general y programación/medición en placa física pendientes.
 
 ## Prueba rápida
 
@@ -75,6 +75,7 @@ flowchart TD
 | Fases y criterios de aceptación | [Hoja de ruta](docs/roadmap.md) |
 | Núcleo RTL y bus | [Microarquitectura M1](docs/microarchitecture.md) y [pruebas](rtl/README.md) |
 | Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
+| Optimización del núcleo, memoria y densidad de la ISA | [Resultados de la issue #8](docs/m1-optimization.md) |
 | Resultados de M1 | [Validación y ciclos medidos](docs/m1-validation.md) |
 | SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) · [validación](docs/m2-validation.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |

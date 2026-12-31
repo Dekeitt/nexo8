@@ -5,7 +5,7 @@
 ```mermaid
 flowchart TD
     CLK[Reloj 12 MHz / reset] --> INIT[Secuenciador de reset + scrub]
-    INIT --> CPU[CPU Nexo8 multiciclo 8 bits]
+    INIT --> CPU[CPU Nexo8 8 bits]
     CPU <-->|valid / ready / error| FABRIC[Decodificador de direcciones 16 bits]
     FABRIC -->|0000–1FFF| ROM[ROM síncrona 8 KiB]
     FABRIC <-->|2000–3FFF| SRAM[SRAM lógica 8 KiB]
@@ -20,14 +20,14 @@ ISA y mapa M0/M1 preservados. La memoria se decodifica de la siguiente manera (s
 
 | Rango | Permisos | Backend | Latencia de interfaz |
 |---|---|---|---|
-| 0000..1FFF | R | ROM 8192 bytes | 1 ciclo de espera + aceptación |
-| 2000..3FFF | R/W | SPRAM 4096 words de 16 bits, o RAM portable | R: 1 espera + aceptación; W: aceptación inmediata |
+| 0000..1FFF | R | ROM 8192 bytes | secuencial: inmediata; si no, 1 espera |
+| 2000..3FFF | R/W | SPRAM 4096 words de 16 bits, o RAM portable | R: inmediata si la palabra ya está leída, si no 1 espera; W: inmediata |
 | 4000..FEFF | ninguno | reservado | error al aceptar |
 | FF00 | W | UART TX | espera hasta TX disponible |
 | FF01 | R | bit 0 = TX disponible, resto 0 | inmediata |
 | FF02..FFFF | ninguno | reservado | error al aceptar |
 
-El controlador solo escribe cuando se acepta la petición. Para lecturas síncronas se captura el índice en un flanco; el siguiente flanco acepta el dato. La CPU puede mantener la solicitud durante backpressure. El estado de respuesta desaparece tras aceptación o reset. El adaptador selecciona byte par/impar y traduce dos máscaras byte a cuatro máscaras de nibble. Se utiliza un único macro SPRAM, con entradas de modo normal; no se presume inicialización por configuración.
+El controlador solo escribe cuando se acepta la petición. Para lecturas síncronas se captura el índice en un flanco; el siguiente flanco acepta el dato. Cada memoria recuerda qué dirección tiene a la salida y, al aceptarse una lectura, adelanta la siguiente: byte a byte en ROM, palabra a palabra en RAM. Escribir en RAM o el reset descartan lo adelantado. FF00/FF01 nunca se adelantan. La CPU puede mantener la solicitud durante backpressure. El adaptador selecciona byte par/impar y traduce dos máscaras byte a cuatro máscaras de nibble. Se utiliza un único macro SPRAM, con entradas de modo normal; no se presume inicialización por configuración.
 
 ## Reset y arranque
 
@@ -48,7 +48,7 @@ El emulador funcional M0/M1 trata FF01 como siempre disponible; es deliberadamen
 - Ejecutar cada caso con RAM portable y un modelo normal-mode independiente de la interfaz SPRAM (no modelo físico del fabricante).
 - Ejecutar síntesis para UP5K, colocación/ruteo con PCF, clock constraint 12 MHz y generación de bitstream. Conservar resultados y versiones reproducibles. Ver [objetivo iCEBreaker](../hardware/icebreaker/README.md).
 
-Resultados: [validación M2 y bitstream](m2-validation.md).
+Resultados: [validación M2 y bitstream](m2-validation.md), anterior a la lectura adelantada; [cifras actuales](m1-optimization.md).
 
 Pendiente de hardware real: comprobar memoria física, programar placa, confirmar texto/diagnóstico, medir energía, latencia y condiciones de reloj. No se puede afirmar Fmax física real, consumo o compatibilidad de una placa específica desde la simulación.
 

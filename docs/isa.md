@@ -1,5 +1,7 @@
 # ISA Nexo8 v0.2 (experimental, compatible con v0.1)
 
+v0.2 añade a v0.1 dos grupos de instrucciones y no cambia nada más: 02–05, [espera e interrupciones](events-m3.md), y 28–2E, [operar A con memoria](memory-alu.md).
+
 Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) y C (acarreo), HALT. Reset: A=X=0, PC=0, SP=4000h, Z=C=0. Los operandos de 16 bits son little-endian. La aritmética de A y X es módulo 256; PC y dirección efectiva módulo 65536.
 
 | Opcode (hex) | Sintaxis | Bytes | Efecto |
@@ -26,6 +28,13 @@ Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) 
 | 24 | XOR imm8 | 2 | A=A XOR imm8, Z |
 | 25 | CMP imm8 | 2 | Z=(A==imm8), C=(A>=imm8), A intacto |
 | 26 | ADC imm8 | 2 | A=A+imm8+C, Z,C |
+| 28 | ADDM addr16 | 3 | A=A+M[addr], Z,C |
+| 29 | SUBM addr16 | 3 | A=A-M[addr], Z,C (C=sin préstamo) |
+| 2A | ANDM addr16 | 3 | A=A & M[addr], Z |
+| 2B | ORM addr16 | 3 | A=A OR M[addr], Z |
+| 2C | XORM addr16 | 3 | A=A XOR M[addr], Z |
+| 2D | CMPM addr16 | 3 | Z=(A==M[addr]), C=(A>=M[addr]), A intacto |
+| 2E | ADCM addr16 | 3 | A=A+M[addr]+C, Z,C |
 | 30 | JMP addr16 | 3 | PC=addr |
 | 31 | JZ addr16 | 3 | salto si Z |
 | 32 | JNZ addr16 | 3 | salto si !Z |
@@ -38,4 +47,4 @@ Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) 
 
 Solo se modifican los indicadores indicados. Incremento y copias no modifican C. push decrementa SP antes de almacenar; pop lee y luego incrementa SP. El emulador avanza PC tras cada byte recuperado. Opcode desconocido es error, no NOP silencioso.
 
-La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. v0.2 implementa [espera e interrupciones](events-m3.md) sin modificar las instrucciones anteriores. Todavía no incluye acceso indirecto, instrucciones de ALU con memoria/registros ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA.
+La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye acceso indirecto, desplazamientos, operaciones entre A y X ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA. Primeras mediciones: [Atom en v0.1](m1-optimization.md#densidad-con-código-real) y [en v0.2](memory-alu.md).

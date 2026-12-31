@@ -19,7 +19,11 @@ ISA = {
     "STAX": (0x16, 2), "TAX": (0x17, 0), "TXA": (0x18, 0),
     "ADD": (0x20, 1), "SUB": (0x21, 1), "AND": (0x22, 1),
     "OR": (0x23, 1), "XOR": (0x24, 1), "CMP": (0x25, 1),
-    "ADC": (0x26, 1), "JMP": (0x30, 2), "JZ": (0x31, 2),
+    "ADC": (0x26, 1),
+    # The same operations with the byte at a 16-bit address: opcode + 8.
+    "ADDM": (0x28, 2), "SUBM": (0x29, 2), "ANDM": (0x2A, 2),
+    "ORM": (0x2B, 2), "XORM": (0x2C, 2), "CMPM": (0x2D, 2),
+    "ADCM": (0x2E, 2), "JMP": (0x30, 2), "JZ": (0x31, 2),
     "JNZ": (0x32, 2), "JC": (0x33, 2), "JNC": (0x34, 2),
     "CALL": (0x35, 2), "RET": (0x36, 0), "PUSH": (0x37, 0),
     "POP": (0x38, 0),
@@ -137,6 +141,9 @@ class CPU:
             raise Fault(f"invalid opcode {opcode:02x} at {origin:04x}")
         op, width = DECODE[opcode]
         arg = sum(self.fetch() << (8 * i) for i in range(width))
+
+        if 0x28 <= opcode <= 0x2E:
+            op, arg = op[:-1], self.bus.read(arg)
 
         if op == "NOP":
             pass
