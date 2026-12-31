@@ -48,3 +48,5 @@ Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `buil
 La generación del bitstream y un timing aprobado en herramientas no demuestran que se haya programado o medido una placa física.
 
 Con `make fpga-os`, tras reset se espera `NexoOS 0.2` y `nexo> `; el LED verde solo se activa cuando se ejecuta `halt` y termina TX. Ver [NexoOS](../../os/README.md) para comandos y carga.
+
+M3.2 prueba `--no-promote-ce` en nextpnr para reservar buffers globales para futuros aceleradores: se conserva promoción de reloj y reset, se desactiva la automática de clock enables. Para comparar la promoción por defecto: `make fpga-os NEXTPNR_GLOBALS=`. [Referencia de opciones de nextpnr](https://github.com/YosysHQ/nextpnr/blob/main/ice40/main.cc).

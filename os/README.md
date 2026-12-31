@@ -29,7 +29,7 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (1183 B) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (1177 B) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Libre |
 | 2100–21FF | 256 | Página de aplicación, carga 1–255 bytes |

@@ -60,3 +60,7 @@ Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (i
 `tests/rtl_equivalence.py`: genera binarios y una traza independiente del modelo Python, ejecuta la misma ROM en el testbench con esperas pseudoaleatorias, compara en orden cada lectura, escritura, error, instrucción retirada, registros/flags/PC/SP y contadores. Cobertura funcional 27/27 opcodes por retiro, no equivalencia formal exhaustiva. Casos: saltos tomados/no tomados, overflow y underflow de pila, llamadas anidadas, aritmética en límite, código en RAM, MMIO, direcciones inválidas, programas aleatorios con semilla fija. Además, test de reset durante escritura detenida y desde HALT, y banco exhaustivo de ALU (786.432 combinaciones).
 
 Siguientes pasos: proofs de handshake y pila, test de fallos externos adicionales, cobertura de transiciones de FSM y síntesis mapeada sobre FPGA cuando se elija la plataforma.
+
+## Extensión M3.2
+
+La descripción anterior de M1 conserva la referencia histórica de 27 opcodes y ciclos. La [extensión de eventos v0.2](events-m3.md) añade SLEEP e IRQ_ENTRY, una entrada de evento síncrona y registros sombra; no incorpora ciclos extra al camino normal legacy.

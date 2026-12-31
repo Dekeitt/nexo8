@@ -266,19 +266,17 @@ do_halt:
 putc:
   STA 0xff00
   RET
-getc:
-  LDA 0xff01
-  AND 12
-  JNZ getc_error
-  LDA 0xff01
-  AND 2
-  JZ getc_wait
-  LDA 0xff02
-  CMP 0               ; carry set for any received byte
-  RET
 getc_wait:
   WFE              ; mask is RX, level sensitive: no check/sleep lost wakeup
-  JMP getc
+getc:
+  LDA 0xff01
+  AND 14            ; RX available or either sticky error; ignore TX-ready
+  JZ getc_wait
+  CMP 2             ; data available with no error
+  JNZ getc_error
+  LDA 0xff02
+  CMP 0             ; carry set for any received byte
+  RET
 getc_error:
   LDI 0
   CMP 1               ; carry clear

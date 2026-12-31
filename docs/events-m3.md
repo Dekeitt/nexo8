@@ -13,7 +13,7 @@ Nexo8 ISA v0.2, extensión experimental binariamente compatible con v0.1 (los 27
 
 Reset: IE=0, contexto inactivo. HLT sigue siendo terminal (solo reset). IRQ se muestrea al retirar una instrucción, **no** se cancela una transferencia pendiente: una IRQ llegada durante un acceso lento espera su terminación y la siguiente frontera válida. En la máquina multiciclo existente esa decisión se añade al final del retiro, sin un estado de arbitraje adicional en cada instrucción. La entrada IRQ toma un ciclo sin bus después del retiro o despertar; guarda el PC de continuación, A, X, Z y C en 34 bits de registros sombra, activa el handler y salta a 000Fh. No hay tráfico de pila por entrada/IRET. El ISR puede usar CALL/PUSH normalmente, pero debe restaurar SP; no está protegido ni existe anidamiento. La línea de eventos del SoC es síncrona. No conectar pulsos asíncronos directamente.
 
-Si la petición sigue activa al IRET, después de la siguiente instrucción normal se podrá volver a entrar. No hay vector automático distinto por causa; leer FF07 y servir/acknowledge según bits. WFE no para el reloj global: congela el estado del núcleo y anula bus, manteniendo UART y timer activos. No se implementa clock gating, PLL ni dominio de energía.
+La causa puede desaparecer después del muestreo (por ejemplo, una lectura RX que retira la última entrada); un handler debe tolerar FF07=0. Si la petición sigue activa al IRET, después de la siguiente instrucción normal se podrá volver a entrar. No hay vector automático distinto por causa; leer FF07 y servir/acknowledge según bits. WFE no para el reloj global: congela el estado del núcleo y anula bus, manteniendo UART y timer activos. No se implementa clock gating, PLL ni dominio de energía.
 
 ## MMIO
 
