@@ -11,4 +11,4 @@ set_timing_derate -early 0.95
 set_timing_derate -late 1.05
 set_max_transition 1.5 [current_design]
 set_max_fanout 16 [current_design]
-group_path -name inside -from [all_registers -clock_pins] -to [all_registers -data_pins]
+group_path -name inside -from [all_registers -clock_pins] -to [concat [all_registers -data_pins] [get_pins -quiet */GATE]]

@@ -4,7 +4,8 @@
 Needs Yosys, the `openroad` Python package and the sky130A files of open_pdks:
     python run.py --pdk .../sky130A --top nexo8_cpu --period 10 -o build/asic-cpu
 """
-import argparse, os, re, subprocess, sys
+import argparse, json, os, re, subprocess, sys
+from collections import defaultdict
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RTL = "rtl/alu.sv rtl/cpu.sv rtl/soc/uart_tx.sv rtl/soc/uart_rx.sv rtl/soc/timer.sv rtl/soc/memory.sv rtl/soc/bus.sv rtl/gpu/vram.sv rtl/gpu/gpu.sv rtl/soc/soc.sv"
@@ -18,28 +19,72 @@ def without(liberty, cells, out):
         if not skip: keep.append(line)
     out.write_text("".join(keep))
 
+def gate_clocks(path, smallest=4):
+    """Registers that share a write enable get a clock that stops when it is off, instead of a multiplexer per bit.
+    The port `quiet` of the CPU, if there is one, stops all of them at once."""
+    design, total = json.loads(path.read_text()), []
+    for module in design["modules"].values():
+        cells, groups = module["cells"], defaultdict(list)
+        for name, cell in cells.items():
+            if cell["type"] == "$dffe":
+                polarity = tuple(int(cell["parameters"][p], 2) for p in ("CLK_POLARITY", "EN_POLARITY"))
+                groups[cell["connections"]["CLK"][0], cell["connections"]["EN"][0], polarity].append(name)
+        free = 1 + max((b for c in cells.values() for bits in c["connections"].values() for b in bits if isinstance(b, int)), default=1)
+        free = max(free, 1 + max((b for n in module["netnames"].values() for b in n["bits"] if isinstance(b, int)), default=1))
+        def gate(name, bits, clock, enable):
+            nonlocal free
+            total.append(bits); free += 1
+            cells[f"clock_gate_{name}"] = dict(hide_name=0, type=f"sky130_fd_sc_hd__dlclkp_{1 if bits < 8 else 2 if bits < 20 else 4}", parameters={}, attributes={"keep": "1"},
+                port_directions=dict(CLK="input", GATE="input", GCLK="output"), connections=dict(CLK=[clock], GATE=[enable], GCLK=[free - 1]))
+            return free - 1
+        for n, ((clock, enable, polarity), members) in enumerate(groups.items()):
+            bits = sum(len(cells[m]["connections"]["Q"]) for m in members)
+            if bits < smallest: continue
+            assert polarity == (1, 1), "only rising edges and enables that are 1"
+            gated = gate(n, bits, clock, enable)
+            for m in members:
+                cell = cells[m]; cell["type"] = "$dff"; cell["connections"]["CLK"] = [gated]
+                del cell["parameters"]["EN_POLARITY"], cell["connections"]["EN"], cell["port_directions"]["EN"]
+        if quiet := module["ports"].pop("quiet", None):
+            clock, = module["ports"]["clk"]["bits"]
+            sinks = [c for c in cells.values() if c["connections"].get("CLK") == [clock]]
+            cells["awake"] = dict(hide_name=0, type="$_NOT_", parameters={}, attributes={}, port_directions=dict(A="input", Y="output"), connections=dict(A=quiet["bits"], Y=[free]))
+            free += 1
+            core = gate("all", len(sinks), clock, free - 1)
+            for cell in sinks: cell["connections"]["CLK"] = [core]
+    path.write_text(json.dumps(design)); print("Gated clocks, in registers each:", sorted(total), flush=True)
+
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--pdk", type=Path, required=True); p.add_argument("--top", default="nexo8_cpu")
     p.add_argument("--period", type=float, default=10); p.add_argument("--density", type=float, default=55); p.add_argument("-o", "--out", type=Path, required=True)
     p.add_argument("--synthesis-only", action="store_true"); p.add_argument("--report", action="store_true", help="only report on a block already routed")
-    p.add_argument("--activity", type=Path, help="VCD of the routed netlist, for power"); p.add_argument("--scope", default="tb_cpu/dut"); a = p.parse_args()
+    p.add_argument("--no-gating", action="store_true", help="a clock that never stops, to compare"); p.add_argument("--activity", type=Path, help="VCD of the routed netlist, for power"); p.add_argument("--scope", default="tb_gates/gates"); a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True); out, pdk = a.out.resolve(), a.pdk.resolve()
     lib = pdk / "libs.ref/sky130_fd_sc_hd"
     unused = {w for f in ("drc_exclude", "no_synth") for w in (pdk / f"libs.tech/openlane/sky130_fd_sc_hd/{f}.cells").read_text().split() if w.startswith("sky130")}
     if a.report: return openroad(a, out, pdk, unused)
-    without(lib / "lib/sky130_fd_sc_hd__ss_100C_1v60.lib", unused, out / "synth.lib")
+    gates = {c for c in unused if "__dlclkp_" in c}  # Excluded from automatic use, but gate_clocks places them.
+    without(lib / "lib/sky130_fd_sc_hd__ss_100C_1v60.lib", unused - gates, out / "synth.lib")
     # Memories are macros: they leave, and their pins stay as pins of the block. Read-only
     # ones under 1,024 words are not memories but the decoding tables of the CPU.
-    script = f"""read_liberty -lib {out}/synth.lib; read_verilog -sv {RTL}; synth -top {a.top} -flatten -run begin:fine; opt -full
+    # The CPU leaves without the ports that only show its state to the tests.
+    hide = f"delete -output o:retire_* o:pc o:sp o:a o:x o:z o:c {'o:quiet' * a.no_gating}; "
+    first = f"""read_verilog -sv {RTL}; synth -top {a.top} -flatten -run begin:fine
+        {hide if a.top == "nexo8_cpu" else ""}opt -full
         select -set big t:$mem_v2 r:SIZE>64 %i r:WR_PORTS>0 r:SIZE>1023 %u %i; {"expose -evert @big; delete @big; " if a.top != "nexo8_cpu" else ""}memory_map; opt -full
+        dffunmap -srst-only; opt -full -nosdff; rename -enumerate; write_json {out}/registers.json"""
+    script = f"""read_liberty -lib {out}/synth.lib; read_json {out}/registers.json
         synth -top {a.top} -run fine:check; dfflibmap -liberty {out}/synth.lib; opt
         abc -liberty {out}/synth.lib -D {int(a.period * 600)} -constr {out}/abc.constr; opt_clean -purge
         setundef -zero; splitnets; hilomap -hicell sky130_fd_sc_hd__conb_1 HI -locell sky130_fd_sc_hd__conb_1 LO; opt_clean -purge
         check -assert; stat -liberty {out}/synth.lib; write_verilog -noattr -noexpr -nohex -nodec {out}/netlist.v"""
     (out / "cells.lib").write_bytes((lib / "lib/sky130_fd_sc_hd__tt_025C_1v80.lib").read_bytes())  # For gate_check.py.
     (out / "abc.constr").write_text("set_driving_cell sky130_fd_sc_hd__buf_4\nset_load 33.4\n")
-    (out / "synth.ys").write_text(script)
-    with open(out / "synth.log", "w") as log: subprocess.run(["yosys", str(out / "synth.ys")], cwd=ROOT, stdout=log, stderr=log, check=True)
+    with open(out / "synth.log", "w") as log:
+        for step in (first, script):
+            (out / "synth.ys").write_text(step)
+            subprocess.run(["yosys", str(out / "synth.ys")], cwd=ROOT, stdout=log, stderr=log, check=True)
+            if step is first and not a.no_gating: gate_clocks(out / "registers.json")
     print(re.findall(r"Chip area.*|Number of cells:.*", (out / "synth.log").read_text())[-2:], flush=True)
     if a.synthesis_only: return
     openroad(a, out, pdk, unused)

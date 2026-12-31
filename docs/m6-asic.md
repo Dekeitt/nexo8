@@ -1,6 +1,6 @@
 # M6: Nexo8 como chip
 
-**Conclusión: es viable, pero no toca todavía.** La lógica es diminuta; casi todo el chip sería memoria. La CPU ya está colocada y conectada en SKY130 (130 nm): 0,035 mm², 71 MHz en el peor caso y 24 pJ por ciclo. Son resultados de herramienta, no de un chip. Antes hay que ver el diseño funcionando en una placa.
+**Conclusión: es viable, pero no toca todavía.** La lógica es diminuta; casi todo el chip sería memoria. La CPU ya está colocada y conectada en SKY130 (130 nm): 0,026 mm², 91 MHz en el peor caso y 11 pJ por ciclo; dormida, 0,03. Son resultados de herramienta, no de un chip. Antes hay que ver el diseño funcionando en una placa.
 
 ## Tamaño, sin contar con un proceso
 
@@ -8,9 +8,9 @@
 
 | | Registros | Puertas | Transistores | Miles de NAND2 equivalentes |
 |---|---:|---:|---:|---:|
-| CPU | 187 | 2.136 | 14.126 | 3,5 |
+| CPU | 175 | 2.124 | 14.028 | 3,5 |
 | GPU | 355 | 3.281 | 23.038 | 5,8 |
-| SoC completo | 846 | 7.222 | 52.760 | 13,2 |
+| SoC completo | 834 | 7.169 | 52.420 | 13,1 |
 
 Con Yosys 0.33; la versión del CI da un 4 % menos. No incluye memorias, árbol de reloj, amplificadores ni circuitería de prueba.
 
@@ -27,29 +27,44 @@ Los 1,4 KiB de la GPU hechos con registros costarían unas 68.000 NAND2: cinco v
 
 ![CPU Nexo8 conectada en SKY130](img/cpu-sky130.png)
 
-CPU con la ISA v0.3; la v0.4 tiene un 2 % más de puertas. Flujo completo con [Yosys y OpenROAD](../hardware/asic/run.py): síntesis con celdas reales, red de alimentación, colocación, árbol de reloj, conexión detallada y extracción de cables.
+ISA v0.4, sin los puertos que solo sirven para que las pruebas vean su estado. Flujo completo con [Yosys y OpenROAD](../hardware/asic/run.py): síntesis con celdas reales, red de alimentación, colocación, árbol de reloj, conexión detallada y extracción de cables.
 
 | | Resultado |
 |---|---:|
-| Tamaño del bloque | 0,186 × 0,186 mm |
-| Celdas lógicas, a un 55 % de ocupación | 0,016 mm² |
-| Frecuencia en el peor caso (100 °C, 1,60 V), con el 40 % del ciclo reservado a la memoria | 71 MHz |
-| Igual, solo de registro a registro | 85 MHz |
-| De registro a registro, caso típico (25 °C, 1,80 V) | 160 MHz |
-| Energía con el programa Atom, caso típico | 23,6 pJ por ciclo, 58 pJ por instrucción |
+| Tamaño del bloque | 0,161 × 0,161 mm |
+| Celdas, a un 57 % de ocupación | 0,012 mm² |
+| Frecuencia en el peor caso (100 °C, 1,60 V), con el 40 % del ciclo reservado a la memoria | 91 MHz |
+| De registro a registro, caso típico (25 °C, 1,80 V) | 175 MHz |
+| Energía con el programa Atom, caso típico | 11,0 pJ por ciclo, 27 pJ por instrucción |
+| Energía dormida (WFE), con el reloj en marcha | 0,03 pJ por ciclo |
 
 La placa actual va a 12,56 MHz.
 
-- **Comprobado:** 0 infracciones de reglas de diseño según el rutador, alimentación conectada en toda la CPU, tiempos de retención cumplidos en los tres casos y 256 ejecuciones (114.440 instrucciones) de los programas de prueba idénticas en las puertas ya conectadas.
-- **Energía:** usa la actividad real de cada celda. No cuenta la memoria ni los pulsos espurios, así que es un mínimo.
-- **Dónde se va:** el reloj y los registros gastan el 69 %, porque los 187 registros reciben reloj en cada ciclo. Cortárselo a los que no cambian es la mejora con más recorrido.
-- **Sin cerrar:** la versión de 71 MHz tiene 13 avisos de señales algo lentas o cargadas y 2 de antena, y le faltan 0,04 ns en una salida. No se han pasado las comprobaciones de fábrica (DRC y LVS sobre GDS).
-- Las tres frecuencias salen de dos ejecuciones, a 14 y 12 ns.
+- **Comprobado:** 0 infracciones de reglas de diseño según el rutador, alimentación conectada en toda la CPU, sin avisos de antena ni de señales lentas, y tiempos cumplidos en los tres casos. Las puertas ya conectadas van a la par del RTL, ciclo a ciclo, en 506 programas, 200 de ellos con interrupciones al azar: 1,27 millones de ciclos. Cuatro averías puestas a propósito en los cortes de reloj se detectan.
+- **Energía:** usa la actividad real de cada celda. No cuenta la memoria ni los pulsos espurios, ni el reloj fuera del bloque, así que es un mínimo.
+- **Sin cerrar:** no se han pasado las comprobaciones de fábrica (DRC y LVS sobre GDS). Falta la cadena de exploración, y con ella celdas de corte que admitan pruebas.
 
-La lógica de todo el SoC, sintetizada con las mismas celdas y sin memorias, ocupa 0,060 mm² de celdas; la de la GPU, 0,026 mm². No están colocadas.
+La lógica de todo el SoC, sintetizada con las mismas celdas y sin memorias, ocupa 0,052 mm² de celdas; la de la GPU, 0,024 mm². No están colocadas.
+
+### Cortar el reloj
+
+Un registro gasta en cada ciclo aunque no cambie. Los que comparten condición de escritura reciben ahora un reloj que se para cuando no la cumplen, y otro corte general para toda la CPU mientras duerme o está detenida.
+
+| Energía por ciclo, caso típico | Trabajando (Atom) | Dormida |
+|---|---:|---:|
+| Publicado antes (ISA v0.3) | 23,6 pJ | sin medir |
+| Sin los puertos de observación | 16,5 pJ | 9,2 pJ |
+| Y con amplificadores de reloj más pequeños | 14,9 pJ | 7,7 pJ |
+| **Y con cortes de reloj** | **11,0 pJ** | **0,03 pJ** |
+
+- 11 cortes para 134 registros. El RTL no contiene ninguno: los pone [`run.py`](../hardware/asic/run.py), así que la FPGA no cambia.
+- En el RTL, cada registro tiene ahora una condición clara. La mitad alta del PC y de la dirección solo se escribe al cambiar de página o saltar, y el operando no se carga con los códigos de operación. En la FPGA son 2.741 celdas, 6 menos.
+- El corte general usa la señal `quiet`. Está demostrado, no solo probado, que cuando vale 1 no cambia ningún registro (`tests/formal.sh`).
+- También ahorra sitio: cada corte sustituye a un multiplexor por bit. En la lógica del SoC completo afecta a 661 de 830 registros y reduce un 11 % el área.
+- Trabajando, la mitad del gasto ya es la lógica, y no el reloj.
 
 ```sh
-python hardware/asic/run.py --pdk RUTA/sky130A --top nexo8_cpu --period 14 -o build/asic-cpu
+python hardware/asic/run.py --pdk RUTA/sky130A --top nexo8_cpu --period 11 -o build/asic-cpu
 ```
 
 Necesita el paquete `openroad` de Python y los archivos sky130A de open_pdks. No va en el CI: son 1,3 GB. `hardware/asic/gate_check.py` ejecuta los programas sobre las puertas y saca la actividad para la energía.
@@ -90,8 +105,7 @@ Los tamaños salen de los archivos publicados de cada bloque: [SKY130](https://g
 
 1. Diseño probado en una iCEBreaker, con energía medida.
 2. ISA congelada.
-3. Cortar el reloj a los registros que no cambian y cerrar los avisos pendientes de la CPU.
-4. CPU en Tiny Tapeout, con memoria externa.
-5. Con ese chip funcionando, decidir el SoC completo.
+3. CPU en Tiny Tapeout, con memoria externa.
+4. Con ese chip funcionando, decidir el SoC completo.
 
 Fabricar requiere la aprobación del propietario.
