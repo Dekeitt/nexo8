@@ -2,6 +2,7 @@
 from collections import deque
 from pathlib import Path
 import argparse
+from binascii import crc_hqx
 import os
 import tempfile
 import sys
@@ -25,6 +26,7 @@ class MonitorBus(GraphicsBus):
         if len(self.fram) != FRAM_SIZE:
             raise ValueError("FRAM image must be exactly 32768 bytes")
         self.fram_address = 0
+        self.fram_crc = 0xffff
 
     @property
     def event_status(self):
@@ -60,6 +62,11 @@ class MonitorBus(GraphicsBus):
         elif address == 0xff0a:
             value = self.fram[self.fram_address]
             self.fram_address = (self.fram_address + 1) & 0x7fff
+            self.fram_crc = crc_hqx(bytes((value,)), self.fram_crc)
+        elif address == 0xff0b:
+            value = self.fram_crc & 255
+        elif address == 0xff0c:
+            value = self.fram_crc >> 8
         else:
             return super().read(address)
         self.reads += 1
@@ -88,6 +95,13 @@ class MonitorBus(GraphicsBus):
         elif address == 0xff0a:
             self.fram[self.fram_address] = value & 255
             self.fram_address = (self.fram_address + 1) & 0x7fff
+            self.fram_crc = crc_hqx(bytes((value & 255,)), self.fram_crc)
+            self.writes += 1
+        elif address == 0xff0b:
+            self.fram_crc = self.fram_crc & 0xff00 | value & 255
+            self.writes += 1
+        elif address == 0xff0c:
+            self.fram_crc = self.fram_crc & 255 | (value & 255) << 8
             self.writes += 1
         else:
             super().write(address, value)

@@ -15,6 +15,15 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
 
     integer waited, seed=1, place, n, i, kind, earlier=0;
     reg [7:0] shadow [0:32767];
+    // The CRC as its definition says, a bit at a time.
+    reg [15:0] crc=16'hffff;
+    task automatic crc_add(input [7:0] value);
+        integer b;
+        for(b=7;b>=0;b=b-1) crc={crc[14:0],1'b0}^(crc[15]^value[b] ? 16'h1021 : 16'h0);
+    endtask
+    task automatic crc_check;
+        access(0,16'hff0b,0,crc[7:0],0); access(0,16'hff0c,0,crc[15:8],0);
+    endtask
     // Long enough for a write on its way and for the end of a burst.
     task automatic quiet(input integer commands);
         repeat(600) @(negedge clk);
@@ -41,6 +50,9 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
             if(error!==bad || (!write && !bad && rdata!==expected))
                 $fatal(1,"bad transfer %h: got %h expected %h, error %b",address,rdata,expected,error);
             waited=latency;
+            if(address==16'hff0a) crc_add(write ? value : expected);
+            if(write && address==16'hff0b) crc[7:0]=value;
+            if(write && address==16'hff0c) crc[15:8]=value;
             @(negedge clk); valid=0;
         end
     endtask
@@ -54,17 +66,18 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
         access(1,16'hff0a,8'h85,0,0);
         access(0,16'hff08,0,1,0);
         access(0,16'hff09,0,0,0);
+        crc_check;
         quiet(1); // two bytes across 7FFF, one command
         if(media.enables!=1 || media.bytes_written!=2) $fatal(1,"duplicate or missing WRITE/WREN");
         if(media.mem[32767]!==8'h52 || media.mem[0]!==8'h85) $fatal(1,"written to the wrong place");
         seek(15'h7fff);
         access(0,16'hff0a,0,8'h52,0);
-        if(waited<125 || waited>140) $fatal(1,"first byte after %0d clocks",waited);
+        if(waited<62 || waited>72) $fatal(1,"first byte after %0d clocks",waited);
         repeat(40) @(negedge clk);
         access(0,16'hff0a,0,8'h85,0);
         if(waited!=0) $fatal(1,"second byte was not read ahead");
-        access(0,16'hff0b,0,0,1);
-        access(1,16'hff0b,0,0,1);
+        access(0,16'hff0d,0,0,1);
+        access(1,16'hff0d,0,0,1);
         quiet(2);
         // The byte at 1 was read ahead before the pause, and is still good after it.
         access(0,16'hff0a,0,8'hff,0);
@@ -103,7 +116,9 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
         seek(place);
         for(n=0;n<10000;n=n+1) begin
             kind=$urandom(seed)%16;
-            if(kind==0) begin place=(32764+$urandom(seed)%8)%32768; seek(place); end
+            if(kind==15) crc_check;
+            else if(kind==14 && $urandom(seed)%4==0) access(1,$urandom(seed)%2 ? 16'hff0b : 16'hff0c,$urandom(seed),0,0);
+            else if(kind==0) begin place=(32764+$urandom(seed)%8)%32768; seek(place); end
             else if(kind==1) begin place=(place&32512)|($urandom(seed)%4); access(1,16'hff08,place[7:0],0,0); end
             else if(kind<4) repeat($urandom(seed)%(kind==2 ? 40 : 400)) @(negedge clk);
             else begin
@@ -128,6 +143,7 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
         repeat(3) @(negedge clk);
         if(!cs||sck) $fatal(1,"SPI reset failed");
         rst=0; wait(done);
+        crc=16'hffff; crc_check;
         access(0,16'hff08,0,0,0);
         access(0,16'hff09,0,0,0);
         access(0,16'hff0a,0,shadow[0],0);

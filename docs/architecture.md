@@ -37,8 +37,9 @@
 | FF07 | 1 byte | Eventos R: causa sin máscara; W1C b1 timer |
 | FF08 | 1 byte | FRAM: dirección baja R/W |
 | FF09 | 1 byte | FRAM: dirección alta R/W (7 bits) |
-| FF0A | 1 byte | FRAM: dato R/W; incrementa dirección tras completar SPI |
-| FF0B–FFFF | 245 bytes | Reservado/no mapeado |
+| FF0A | 1 byte | FRAM: dato R/W; incrementa la dirección |
+| FF0B–FF0C | 2 bytes | FRAM: CRC de los datos, R/W, parte baja primero |
+| FF0D–FFFF | 243 bytes | Reservado/no mapeado |
 
 La CPU arranca en 0000, SP=4000 (pila descendente; primer byte en 3FFF). Acceder a direcciones no mapeadas, violar permisos o desbordar la pila provoca error en el simulador.
 

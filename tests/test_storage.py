@@ -14,9 +14,6 @@ ROM = assemble((ROOT / "os/nexoos.asm").read_text())
 def crc16(data):
     return binascii.crc_hqx(data, 0xFFFF)
 
-def crc16_byte(value):
-    return binascii.crc_hqx(bytes([value]), 0)
-
 def files(fram):
     """The disk read by its specification: {name: (type, data)}, checking its structure."""
     found, taken = {}, set()
@@ -271,8 +268,19 @@ class StorageTests(unittest.TestCase):
         self.assertIn(b"ls\r\nFREE 7C00", out)
         self.assertEqual(files(cpu.bus.fram), {"a": ("T", b"x\r\n")})
 
-    def test_crc_table(self):
-        self.assertIn(b"".join(bytes(crc16_byte(n) >> shift & 255 for n in range(256)) for shift in (8, 0)), ROM)
+    def test_crc_registers(self):
+        bus = MonitorBus(ROM)
+        def crc():
+            return bus.read(0xFF0C) << 8 | bus.read(0xFF0B)
+        self.assertEqual(crc(), 0xFFFF)
+        for value in b"123456789":
+            bus.write(0xFF0A, value)
+        self.assertEqual(crc(), 0x29B1)  # the published check value
+        bus.write(0xFF08, 0); bus.write(0xFF0B, 0xFF); bus.write(0xFF0C, 0xFF)
+        self.assertEqual(crc(), 0xFFFF)
+        for _ in range(9):
+            bus.read(0xFF0A)
+        self.assertEqual(crc(), 0x29B1)
 
     def test_fram_mmio_autoincrement_and_wrap(self):
         bus=MonitorBus(ROM)

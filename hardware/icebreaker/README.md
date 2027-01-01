@@ -17,7 +17,7 @@
 | fram_cs_n | 27 / P2_1 | selección SPI externa |
 | fram_mosi | 25 / P2_2 | salida de datos a FRAM |
 | fram_miso | 21 / P2_3 | entrada de datos desde FRAM |
-| fram_sck | 19 / P2_4 | reloj SPI modo 0, 3,1 MHz |
+| fram_sck | 19 / P2_4 | reloj SPI modo 0, 6,3 MHz |
 | dvi_* | Pmod 1A y 1B | [módulo DVI de 12 bits](../../docs/gpu-m4.md#placa-y-salida-de-vídeo), pines en `pins.pcf` |
 
 Se presupone revisión compatible y jumpers serie estándar; comprobar la placa concreta antes de programar. No se toca configuración de jumpers ni se compran componentes. La UART es lógica de placa, no niveles RS-232; el USB integrado hace de puente. El botón no tiene debouncing explícito: un rebote reinicia otra vez el arranque y scrub.
