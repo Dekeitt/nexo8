@@ -40,11 +40,15 @@ make fpga
 make fpga-os
 # Demo de la GPU:
 make fpga-gpu
+# Programa de prueba para la primera vez que se use una placa:
+make fpga-test
 ```
 
 Entregables: `build/nexo8-icebreaker.bin`, `build/icebreaker-report.json`, `build/synthesis.log` y `build/place-route.log`. No se permite ignorar fallos de timing. [Artefacto y resultados verificados en CI](../../docs/m2-validation.md). `make fpga FIRMWARE=firmware/soc_selftest.asm` recompila con el diagnóstico de SRAM y UART (122 B, salida OK seguida de LF en el SoC real; no en emulador M0, que no modela busy).
 
 ## Prueba física (pendiente)
+
+**Empezar por la [primera prueba en la placa](../../docs/board-test.md)**, con `make fpga-test`: comprueba cada parte y escribe un informe. Lo que sigue es la prueba mínima de arranque.
 
 1. Verificar que la placa es iCEBreaker compatible y que usa el pinout anterior.
 2. Conectar USB; usar el procedimiento de programación de la placa. Con cable y placa compatibles, `iceprog build/nexo8-icebreaker.bin` programa la memoria de configuración de la placa (no ejecutar sin que el propietario lo autorice y haya verificado el objetivo; sobrescribe la imagen existente). Si se usa otra herramienta o configuración directa SRAM, seguir el manual de la placa.

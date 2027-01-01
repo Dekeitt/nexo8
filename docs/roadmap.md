@@ -25,4 +25,4 @@ M1 validado. M2 digital validado en simulación y place-and-route: queda bring-u
 
 M3.2 amplía ISA v0.1 de forma compatible con cuatro opcodes de eventos. Polling es la referencia para comparar WFE e IRQ.
 
-**Siguiente incremento:** probar en placa M2, M3.3 y M4 (arranque, FRAM en Pmod 2, imagen DVI) antes de fabricar la PCB.
+**Siguiente incremento:** probar en placa M2, M3.3 y M4 con el [programa y la guía de prueba](board-test.md) (arranque, FRAM en Pmod 2, imagen DVI) antes de fabricar la PCB.

@@ -77,7 +77,7 @@ flowchart TD
 | Investigación bibliográfica | [Libros y decisiones de diseño](docs/phase1-research.md) |
 | Optimización del núcleo, memoria y densidad de la ISA | [Resultados de la issue #8](docs/m1-optimization.md) |
 | Resultados de M1 | [Validación y ciclos medidos](docs/m1-validation.md) |
-| SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) · [validación](docs/m2-validation.md) |
+| SoC FPGA M2 | [Memoria, bus, UART y reset](docs/soc-m2.md) · [iCEBreaker](hardware/icebreaker/README.md) · [primera prueba en la placa](docs/board-test.md) · [validación](docs/m2-validation.md) |
 | Cómo colaborar | [CONTRIBUTING](CONTRIBUTING.md) |
 
 ## Licencia y decisiones

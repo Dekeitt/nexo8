@@ -3,7 +3,8 @@
 // SPI FRAM on P2. Configuration sets the reset synchronizer, then releases it once
 // the PLL is stable.
 module nexo8_icebreaker #(
-    parameter ROM_FILE = "build/boot.hex"
+    parameter ROM_FILE = "build/boot.hex",
+    parameter PLL = 66    // see below; more is faster, to look for the limit of a board
 )(
     input wire clk_12mhz, btn_n, uart_rx,
     output wire uart_tx, led_r_n, led_g_n,
@@ -13,10 +14,11 @@ module nexo8_icebreaker #(
     output wire dvi_clk, dvi_hsync, dvi_vsync, dvi_de
 );
     // 12 MHz x 67 / 32 = 25.125 MHz, the pixel clock, and exactly half of it for the
-    // whole SoC. Only the clock pin of the video connector uses the fast one.
+    // whole SoC. Only the clock pin of the video connector uses the fast one. With another
+    // PLL value, 45 to 87, the machine runs at 12 MHz x (PLL + 1) / 64 and few monitors follow.
     wire clk_pixel, clk, locked;
     SB_PLL40_2F_PAD #(
-        .FEEDBACK_PATH("SIMPLE"), .DIVR(4'd0), .DIVF(7'd66), .DIVQ(3'd5), .FILTER_RANGE(3'd1),
+        .FEEDBACK_PATH("SIMPLE"), .DIVR(4'd0), .DIVF(PLL[6:0]), .DIVQ(3'd5), .FILTER_RANGE(3'd1),
         .PLLOUT_SELECT_PORTA("GENCLK"), .PLLOUT_SELECT_PORTB("GENCLK_HALF")
     ) pll (
         .PACKAGEPIN(clk_12mhz), .PLLOUTGLOBALA(clk_pixel), .PLLOUTGLOBALB(clk),
@@ -28,7 +30,7 @@ module nexo8_icebreaker #(
 
     wire uart_busy, halted, faulted, hsync, vsync, active;
     wire [3:0] red, green, blue;
-    nexo8_soc #(.ROM_FILE(ROM_FILE), .USE_SPRAM(1), .CLK_HZ(12_562_500), .BAUD(115_200)) soc (
+    nexo8_soc #(.ROM_FILE(ROM_FILE), .USE_SPRAM(1), .CLK_HZ(12_000_000 / 64 * (PLL + 1)), .BAUD(115_200)) soc (
         .clk(clk), .rst(reset_pipe[2]), .uart_rx(uart_rx),
         .uart_tx(uart_tx), .uart_busy(uart_busy), .init_done(),
         .halted(halted), .faulted(faulted), .fault_code(), .retire_valid(),
