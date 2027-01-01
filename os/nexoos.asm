@@ -682,6 +682,8 @@ store = 0x2042         ; pointer used to load and copy
 store1 = 0x2043
 name = 0x2044          ; pointer to the name of the file sought
 name1 = 0x2045
+limit = 0x2046
+dry = 0x2047
 node = 0x2048          ; directory entry, 51 bytes
 base = 0x207b          ; page of the task being loaded, its size in pages and number
 pages = 0x207c
@@ -1418,11 +1420,8 @@ put_low:
   STA node + 47
   LDA crc0
   STA node + 48
-  CALL fs_rewind       ; read it all back
-put_verify:
-  CALL fs_read
-  JC put_verify
-  CALL fs_check
+  LDI 1                ; read it all back
+  CALL fs_pass
   JNZ ask_broken
   CALL crc_start
   LDX 1
@@ -1796,20 +1795,65 @@ read_byte:
   CMP 0
   RET
 fs_load:               ; the whole file of node to `store`
-  CALL fs_rewind
-  LDX 0
-load_byte:
-  CALL fs_read
-  JNC load_end
-  STAPX store
-  INX
-  JNZ load_byte
-  CALL store_page
-  JMP load_byte
-load_end:
-  CALL fs_check
+  LDI 0
+  CALL fs_pass
   JNZ ask_broken
   JMP ask_good
+; Read the whole file of node: Z=1 if its CRC is right. A = 0 also copies it to `store`.
+; The same as fs_read and crc_add, without their calls: this is most of the time of a file.
+fs_pass:
+  STA dry
+  CALL fs_rewind
+pass_block:            ; X goes to 256, or to what is left in the last block
+  LDA at1
+  CMPM node + 16
+  JZ pass_last
+  LDI 0
+  JMP pass_limit
+pass_last:
+  LDA node + 15
+  JZ fs_check
+pass_limit:
+  STA limit
+  LDA at1
+  TAX
+  LDAX node + 17
+  STA fram_hi
+  LDI 0
+  STA fram_lo
+  LDX 0
+pass_byte:
+  LDA dry
+  JNZ pass_dry
+  LDA fram_io
+  STAPX store
+pass_crc:
+  XORM crc1
+  STA crc1
+  TXA
+  STA crc_x
+  LDA crc1
+  TAX
+  LDAX crc_high
+  XORM crc0
+  STA crc1
+  LDAX crc_low
+  STA crc0
+  LDA crc_x
+  ADD 1
+  TAX
+  CMPM limit
+  JNZ pass_byte
+  TXA
+  JNZ fs_check
+  CALL store_page
+  LDA at1
+  ADD 1
+  STA at1
+  JMP pass_block
+pass_dry:
+  LDA fram_io
+  JMP pass_crc
 fs_check:              ; Z=1 if what was read has the CRC of node
   LDA node + 47
   CALL crc_add
