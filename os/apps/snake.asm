@@ -2,8 +2,7 @@
 ; The best score is kept in the file snake.hi.
 ;
 ; The board is the text map itself: a cell holds what is in it, and the program keeps
-; only the addresses of the body, in a ring. This CPU has no pointers, so the two
-; routines that reach a cell patch their own operands. The food is a sprite over a
+; only the addresses of the body, in a ring. The food is a sprite over a
 ; cell that is blank to the eye. Between frames the CPU sleeps.
 putc = 0x0003
 cls = 0x0015
@@ -18,7 +17,7 @@ ring_high = 0x2700
 DIGIT = 0x4022          ; units of the score at +4
 ; Variables, in the free part of the system page, which the file calls overwrite: only
 ; `chance` must outlive them.
-cell = 0x2050
+cell = 0x2050           ; pointer
 cell1 = 0x2051
 ink = 0x2052
 what = 0x2053
@@ -166,6 +165,8 @@ body_loop:
   TXA
   CMP 4
   JNZ body_loop
+  LDA head
+  STA cell
   LDI 0x1e
   STA ink
   LDI FACE
@@ -206,7 +207,7 @@ frame:
   ADCM head1
   STA head1
   STA cell1
-  CALL get_cell
+  LDAP cell
   LDX 0
   CMP FOOD
   JZ ahead
@@ -419,7 +420,7 @@ chance_ok:
   JZ place_food_next
   ADD 0x40
   STA cell1
-  CALL get_cell
+  LDAP cell
   CMP 32
   JZ food_here
 place_food_next:
@@ -432,8 +433,8 @@ food_here:
   STA ink
   LDI FOOD
   CALL set_cell
-  LDA cell              ; x = 8 * column, of 9 bits. The address holds 2 * column
-  AND 127
+  LDA cell              ; x = 8 * column, of 9 bits. The address holds 2 * column + 1
+  AND 126
   STA what
   ADDM what
   STA what
@@ -467,30 +468,15 @@ food_even:
   STA 0x6100
   RET
 
-; The cell at `cell`: A is the character, `ink` its colours. Both preserve X.
+; The cell at `cell`: A is the character, `ink` its colours. Preserves X, and leaves
+; `cell` at the colours.
 set_cell:
-  STA what
+  STAP cell
   LDA cell
-  STA set_char + 1
   OR 1
-  STA set_ink + 1
-  LDA cell1
-  STA set_char + 2
-  STA set_ink + 2
-  LDA what
-set_char:
-  STA 0x4000
+  STA cell
   LDA ink
-set_ink:
-  STA 0x4001
-  RET
-get_cell:
-  LDA cell
-  STA get_char + 1
-  LDA cell1
-  STA get_char + 2
-get_char:
-  LDA 0x4000
+  STAP cell
   RET
 
 request_at:

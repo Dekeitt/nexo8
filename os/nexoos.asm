@@ -298,7 +298,8 @@ load_fits:
 load_loop:
   CALL getc
   JNC rx_error
-  CALL store          ; exact RAM readback for host verification
+  STAPX store
+  LDAPX store         ; exact RAM readback for host verification
   CALL putc
   INX
   JNZ load_count
@@ -320,27 +321,16 @@ load_low:
   LDX loaded_text - text1
   CALL print1
   JMP prompt
-; There are no pointers: a routine in RAM stores A at 2100 + X, or from its second
-; instruction loads it, and these two change its page. The first clobbers X.
 store_reset:
-  LDX 6
-store_copy:
-  LDAX copier
-  STAX store
-  TXA
-  SUB 1
-  TAX
-  JC store_copy
+  LDI 0
+  STA store
+  LDI 0x21
+  STA store1
   RET
 store_page:
-  LDA store + 2
+  LDA store1
   ADD 1
-  STA store + 2
-  STA store + 5
-  RET
-copier:
-  STAX 0x2100
-  LDAX 0x2100
+  STA store1
   RET
 bad_load:
   LDX err_load - text1
@@ -368,19 +358,14 @@ putc:
   JNC vcontrol
   CMP 127
   JC vdone          ; no glyph
-  STA 0xfe1c        ; the block mover writes the cell: it takes a 16-bit address,
-  LDI 0x1f          ; and this CPU has no pointers
-  STA 0xfe1d
+  STAP vcur         ; the cell: character and colours
   LDA vcur
-  STA 0xfe16
-  LDA vcur1
-  STA 0xfe17
-  LDI 1
-  STA 0xfe18
-  STA 0xfe19
-  STA 0xfe1e
+  ADD 1
+  STA vcur
+  LDI 0x1f
+  STAP vcur
   LDA vcur
-  ADD 2
+  ADD 1
   STA vcur
   AND 127
   CMP 80            ; 40 columns of two bytes
@@ -679,9 +664,9 @@ at1 = 0x2034
 round = 0x2033         ; tasks left to look at
 mask = 0x2034          ; events awaited
 ; Text screen: next cell, row on screen, scroll, character in putc.
-vcur = 0x2035
-vcur1 = 0x2036
-vrow = 0x2037
+vrow = 0x2035
+vcur = 0x2036          ; pointer to the cell of the cursor
+vcur1 = 0x2037
 vscrolly = 0x2038
 vchar = 0x2039
 ; Command search: line length, position in line and table, character sought.
@@ -693,7 +678,10 @@ left1 = 0x203e         ; high byte of the length left to load or copy
 app0 = 0x203f          ; length of the application loaded, which may write from 2040 on
 app1 = 0x2026
 ; From here to 20FF is also the application's: only valid between commands.
-store = 0x2041         ; routine of 7 bytes
+store = 0x2042         ; pointer used to load and copy
+store1 = 0x2043
+name = 0x2044          ; pointer to the name of the file sought
+name1 = 0x2045
 node = 0x2048          ; directory entry, 51 bytes
 base = 0x207b          ; page of the task being loaded, its size in pages and number
 pages = 0x207c
@@ -707,7 +695,6 @@ wake1 = 0x3f08
 stack = 0x3f0c         ; low byte of SP while it does not run
 place = 0x3f10         ; first page of its memory
 names = 0x3f14         ; 13 bytes each, from task 1, ending in 0
-name_char = 0x3f3b     ; routine of 4 bytes: character X of the name of the file sought
 busy = 0x3f3f          ; not 0 while the console loads: the files must wait
 fram_lo = 0xff08
 fram_hi = 0xff09
@@ -960,14 +947,13 @@ start_room:
 start_load:
   CALL store_reset
   LDA base
-  STA store + 2
-  STA store + 5
+  STA store1
   CALL fs_rewind
   LDX 0
 start_loop:
   CALL fs_read
   JNC fs_broken
-  CALL store
+  STAPX store
   INX
   JNZ start_count
   CALL store_page
@@ -986,18 +972,15 @@ start_low:
 start_moved:           ; the list: offsets of the high bytes of its own addresses
   CALL fs_read
   JNC start_check
-  STA store + 1
-  STA store + 4
+  STA store
   CALL fs_read
   JNC fs_broken
   ADDM base
-  STA store + 2
-  STA store + 5
-  LDX 0
-  CALL store + 3
+  STA store1
+  LDAP store
   ADDM base
   SUB 0x21
-  CALL store
+  STAP store
   JMP start_moved
 start_check:
   CALL fs_check
@@ -1087,11 +1070,10 @@ put_text:
   STAX 0x2000
   LDI 10
   STAX 0x2001
-  CALL store_reset
   LDA text_at
-  STA store + 4
+  STA store
   LDI 0x20
-  STA store + 5
+  STA store1
   LDI 84
   JMP put_file
 store_app:
@@ -1285,27 +1267,24 @@ file_ask:
   CALL ask_name
   JNC ask_done
   LDX 13
-  CALL name_char
+  LDAPX name
   STA kind
   CMP 84
   JZ ask_place
   CMP 80
   JNZ ask_type
 ask_place:
-  CALL store_reset
   LDX 14
-  CALL name_char
-  STA store + 1
-  STA store + 4
+  LDAPX name
+  STA store
   INX
-  CALL name_char
-  STA store + 2
-  STA store + 5
+  LDAPX name
+  STA store1
   INX
-  CALL name_char
+  LDAPX name
   STA left0
   INX
-  CALL name_char
+  LDAPX name
   STA left1
   JMP ask_good
 ask_name:
@@ -1321,7 +1300,7 @@ ask_free:
   CALL name_at
   LDX 0
 ask_loop:
-  CALL name_char
+  LDAPX name
   JZ ask_named
   CMP 33
   JNC name_bad
@@ -1337,16 +1316,12 @@ ask_named:
   JZ name_bad
   JMP ask_good
 name_at:               ; the name is at A * 256 + X
-  STA name_char + 2
+  STA name1
   TXA
-  STA name_char + 1
-  LDA copier + 3
-  STA name_char
-  LDA copier + 6
-  STA name_char + 3
+  STA name
   RET
 
-; Write the file: A = type, bytes left0/1 taken from the routine `store`.
+; Write the file: A = type, bytes left0/1 taken from `store`.
 fs_put:
   STA kind
   LDA mode
@@ -1388,7 +1363,7 @@ put_clear:
   JNZ put_clear
   LDX 0
 put_name:
-  CALL name_char
+  LDAPX name
   JZ put_named
   STAX node + 3
   INX
@@ -1415,7 +1390,7 @@ put_loop:
   CALL fs_block        ; at the start of a block
   JNC put_full
 put_byte:
-  CALL store + 3
+  LDAPX store
   STA fram_io
   CALL crc_add
   INX
@@ -1592,7 +1567,7 @@ fs_open:
   JNC open_done
   CALL fs_alone
   JNC open_done
-fs_find:               ; the same, by the name of name_char
+fs_find:               ; the same, by the name at `name`
   LDI 0
   STA mode
   CALL fs_scan
@@ -1652,7 +1627,7 @@ scan_marked:
 scan_match:
   LDAX node + 3
   STA temp
-  CALL name_char
+  LDAPX name
   CMPM temp
   JNZ scan_next
   INX
@@ -1820,13 +1795,13 @@ read_byte:
   LDA temp
   CMP 0
   RET
-fs_load:               ; the whole file of node to where the routine `store` says
+fs_load:               ; the whole file of node to `store`
   CALL fs_rewind
   LDX 0
 load_byte:
   CALL fs_read
   JNC load_end
-  CALL store
+  STAPX store
   INX
   JNZ load_byte
   CALL store_page

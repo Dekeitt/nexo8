@@ -11,7 +11,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from emulator.nexo8 import DATA_PAGE, ISA, JUMPS, ROM_SIZE
+from emulator.nexo8 import DATA_PAGE, ISA, JUMPS, POINTERS, ROM_SIZE
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 EQUATE = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*([0-9]\w*)")
@@ -161,6 +161,10 @@ def assemble_with_labels(source: str, *, origin: int = 0,
                 if op.endswith(".S"):
                     if evaluate(arg) >> 8 != page(index, op):
                         raise ValueError(f"operand {arg} is out of the page of {op}")
+                    image.append(evaluate(arg) & 255)
+                elif op in POINTERS:
+                    if evaluate(arg) >> 8 != DATA_PAGE or evaluate(arg) & 1:
+                        raise ValueError(f"pointer {arg} must be at an even address of page {DATA_PAGE:#x}")
                     image.append(evaluate(arg) & 255)
                 elif width:
                     image.extend(number(arg, width))

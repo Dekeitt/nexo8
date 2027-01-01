@@ -1,6 +1,6 @@
-# ISA Nexo8 v0.4 (experimental, compatible con las anteriores)
+# ISA Nexo8 v0.5 (experimental, compatible con las anteriores)
 
-v0.2 añade a v0.1 dos grupos de instrucciones y no cambia nada más: 02–05, [espera e interrupciones](events-m3.md), y 28–2E, [operar A con memoria](memory-alu.md). v0.3 añade solo [formas cortas](short-forms.md) de 14 instrucciones que ya existían. v0.4 añade TXS y TSX, para [una pila por tarea](tasks.md#dos-instrucciones-nuevas-isa-v04).
+v0.2 añade a v0.1 dos grupos de instrucciones y no cambia nada más: 02–05, [espera e interrupciones](events-m3.md), y 28–2E, [operar A con memoria](memory-alu.md). v0.3 añade solo [formas cortas](short-forms.md) de 14 instrucciones que ya existían. v0.4 añade TXS y TSX, para [una pila por tarea](tasks.md#dos-instrucciones-nuevas-isa-v04). v0.5 añade cuatro accesos a través de un [puntero](pointers.md).
 
 Estado arquitectónico: A y X (8 bits), PC y SP (16 bits), indicadores Z (cero) y C (acarreo), HALT. Reset: A=X=0, PC=0, SP=4000h, Z=C=0. Los operandos de 16 bits son little-endian. La aritmética de A y X es módulo 256; PC y dirección efectiva módulo 65536.
 
@@ -57,8 +57,17 @@ El mismo opcode más 40h y un solo byte de dirección. Efecto e indicadores no c
 | 68–6E | ADDM.S SUBM.S ANDM.S ORM.S XORM.S CMPM.S ADCM.S | 2 | 20h : byte |
 | 70–74 | JMP.S JZ.S JNZ.S JC.S JNC.S | 2 | página del operando : byte |
 
+### Punteros (v0.5)
+
+| Opcode (hex) | Sintaxis | Bytes | Efecto |
+|---|---|---:|---|
+| 59, 5A | LDAP p, STAP p | 2 | como LDA y STA, en la dirección guardada en p y p+1 |
+| 5D, 5E | LDAPX p, STAPX p | 2 | como LDAX y STAX, en esa dirección más X |
+
+`p` es una dirección par de la página 20h, con el byte bajo primero; el ensamblador rechaza las demás. Con un operando impar, la CPU lee los dos bytes de esa misma dirección. Detalles y medidas en [punteros](pointers.md).
+
 En los saltos cuenta la página donde está el **byte del operando**: si el opcode ocupa el último byte de una página, el destino está en la siguiente. En ensamblador se escribe la dirección completa. La directiva `.compact` elige la forma corta en todo lo que la sigue siempre que quepa.
 
 Solo se modifican los indicadores indicados. Incremento y copias no modifican C. push decrementa SP antes de almacenar; pop lee y luego incrementa SP. El emulador avanza PC tras cada byte recuperado. Opcode desconocido es error, no NOP silencioso.
 
-La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye acceso indirecto, desplazamientos, operaciones entre A y X ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA. Mediciones: [Atom en v0.1](m1-optimization.md#densidad-con-código-real), [en v0.2](memory-alu.md), y [Atom y NexoOS en v0.3](short-forms.md).
+La ISA inicial permite rutinas, control de flujo, acceso absoluto e indexado por X. Todavía no incluye desplazamientos, operaciones entre A y X ni comparación de X. Esas limitaciones son deliberadas para validar el modelo y deben resolverse con mediciones de código del SO antes de congelar la ISA. Mediciones: [Atom en v0.1](m1-optimization.md#densidad-con-código-real), [en v0.2](memory-alu.md), y [Atom y NexoOS en v0.3](short-forms.md).

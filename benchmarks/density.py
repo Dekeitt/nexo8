@@ -3,12 +3,14 @@
 Three programs: Atom (firmware/atom.asm), NexoOS (os/nexoos.asm) in the session of
 tests/os_integration.py, and Snake (os/apps/snake.asm) in the game of
 tests/apps_integration.py, without the monitor that loads it. The first table is measured: the same source, executed. The
-second prices encodings on ISA v0.2 without executing them. On this core one byte
+rows before v0.5 run the NexoOS and the Snake that had no pointers, read from Git, so a
+full clone is needed. The second table prices encodings on ISA v0.2 without executing them. On this core one byte
 fetched or one access is one cycle, so cycles exclude memory waits and the UART.
 """
 from collections import Counter
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +24,7 @@ from tools.assemble import assemble, assemble_with_labels
 from tools.play import APP_ORIGIN, APP_SIZE, Player
 
 GAME = play(3)[0]
+BEFORE = "34b0cdb"  # the last version whose programs changed their own code to reach an address
 DATA = {"LDA", "STA", "ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"}
 
 
@@ -107,18 +110,22 @@ def candidates(code):
 
 
 def main():
-    sources = {name: (ROOT / path).read_text() for name, path in (
-        ("Atom", "firmware/atom.asm"), ("NexoOS", "os/nexoos.asm"), ("Snake", "os/apps/snake.asm"))}
+    paths = {"Atom": "firmware/atom.asm", "NexoOS": "os/nexoos.asm", "Snake": "os/apps/snake.asm"}
+    sources = {name: subprocess.run(["git", "show", f"{BEFORE}:{path}"], cwd=ROOT, text=True, check=True,
+                                    capture_output=True).stdout for name, path in paths.items()}
     old, routines = lower(sources["Atom"])
     versions = [("Atom", "v0.1", old)] + [(name, isa, text) for name, source in sources.items()
-                                          for isa, text in (("v0.2", v02(source)), ("v0.3", source))]
+                                          for isa, text in (("v0.2", v02(source)), ("v0.3", source),
+                                                            ("v0.5", (ROOT / paths[name]).read_text()))
+                                          if (name, isa) != ("Atom", "v0.5")]  # it has no addresses to compute
     results, outputs, before = {}, {}, {}
     print("Measured (Atom on the W65C02: 498 B with its data)")
     print(f"{'program':8}{'ISA':6}{'code B':>7}{'instructions':>14}{'cycles':>9}{'code':>8}{'cycles':>8}")
     for program, isa, source in versions:
         code, cpu, output = results[program, isa] = profile(source, program)
         size = sum(site[3] for site in code) + (routines if isa == "v0.1" else 0)
-        # The clock of NexoOS advances with instructions, which do not change with v0.3.
+        # The clock of NexoOS advances with instructions: pointers need fewer.
+        output = re.sub(rb"[0-9A-F]{4} ms", b"", output) if program == "NexoOS" else output
         assert output == outputs.setdefault(program, output)
         change = "" if program not in before else "".join(
             f"{100 * now / then - 100:7.1f}%" for now, then in zip((size, cpu.cycles), before[program]))

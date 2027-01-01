@@ -16,7 +16,6 @@ jobs:
       - run: python3 tools/assemble.py firmware/hello.asm -o hello.bin
       - run: python3 -m emulator.nexo8 hello.bin
       - run: python3 benchmarks/run.py
-      - run: python3 benchmarks/density.py
       - run: python3 benchmarks/tasks.py
       - run: python3 tests/rtl_equivalence.py --reference-only
   rtl:
@@ -50,6 +49,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y iverilog yosys
       - name: Cycles and area against the M2 baseline
         run: python3 benchmarks/rtl.py
+      - name: Code size and cycles of each version of the ISA
+        run: python3 benchmarks/density.py
   soc:
     runs-on: ubuntu-latest
     steps:

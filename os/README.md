@@ -1,6 +1,6 @@
 # NexoOS 0.8 — monitor ROM, archivos y tareas
 
-Sistema mínimo original para la ISA Nexo8 v0.4. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Guarda [archivos con nombre](../docs/nexofs.md) en la FRAM y arranca programas desde ella. Ejecuta hasta tres programas en [segundo plano](../docs/tasks.md), con multitarea cooperativa. **No** ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
+Sistema mínimo original para la ISA Nexo8 v0.5. Arranca en ROM, ofrece una consola por UART y en [pantalla](../docs/gpu-m4.md) (40×30), carga aplicaciones nativas en RAM y las ejecuta mediante CALL/RET. Guarda [archivos con nombre](../docs/nexofs.md) en la FRAM y arranca programas desde ella. Ejecuta hasta tres programas en [segundo plano](../docs/tasks.md), con multitarea cooperativa. **No** ejecuta binarios de AtomOS, Unix o de otra ISA. No hay protección de memoria: usar solo código de confianza.
 
 ## Ejecutar sin FPGA
 
@@ -35,7 +35,7 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (5013 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (4940 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Las usan también el monitor, entre órdenes, y los servicios de archivos |
 | 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |

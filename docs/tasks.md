@@ -89,5 +89,6 @@ Cuando hay alguna tarea descansando, el temporizador despierta la CPU cada milis
 
 ## Límites
 
+- Una tarea no puede usar los [punteros](pointers.md) de la ISA v0.5: la página 20h es de la consola.
 - Mientras una orden usa la FRAM o una aplicación no cede el turno, las tareas esperan. La serpiente no cede: el reloj se para y después se pone al día si fueron menos de 32 s.
 - `kill` no borra lo que la tarea dejó en pantalla. `cls` sí.

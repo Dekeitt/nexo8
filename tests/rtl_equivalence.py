@@ -87,20 +87,28 @@ def reference(rom):
 MEMORY_ALU = ["ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"]
 
 
-def random_program(seed, memory_alu=False, short=False, stack=False):
+POINTERS = ["LDAP", "STAP", "LDAPX", "STAPX"]
+
+
+def random_program(seed, memory_alu=False, short=False, stack=False, pointers=False):
     rng = random.Random(seed)
     lines = ["LDX 0", "LDI 0"]
+    for at in range(0x20F0, 0x2100, 2) if pointers else ():  # into 2100-21FF, 255 of index included
+        lines += [f"LDI {rng.randrange(256)}", f"STA {at:#x}", "LDI 0x21", f"STA {at + 1:#x}"]
     for _ in range(80):
         op = rng.choice(["LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR",
                          "XOR", "CMP", "INX", "TAX", "TXA", "NOP",
                          "LDA", "STA", "LDAX", "STAX", "stack", "call"]
-                        + MEMORY_ALU * memory_alu + ["TSX", "TXS"] * 2 * stack)
+                        + MEMORY_ALU * memory_alu + ["TSX", "TXS"] * 2 * stack + POINTERS * 2 * pointers)
         if op in ("LDI", "LDX", "ADD", "ADC", "SUB", "AND", "OR", "XOR", "CMP"):
             lines.append(f"{op} {rng.randrange(256)}")
         elif op in ("LDA", "STA", "LDAX", "STAX") or op in MEMORY_ALU:
             if short and op + ".S" in ISA and rng.random() < .7:
                 op += ".S"
-            lines.append(f"{op} {rng.randrange(0x2000, 0x2100):#x}")
+            first = 0x2100 if pointers and op == "STAX" else 0x2000  # leave the pointers alone
+            lines.append(f"{op} {first + rng.randrange(0xF0 if pointers else 0x100):#x}")
+        elif op in POINTERS:
+            lines.append(f"{op} {rng.randrange(0x20F0, 0x2100, 2):#x}")
         elif op == "stack":
             lines.extend(["PUSH", f"LDI {rng.randrange(256)}", "POP"])
         elif op == "call":
@@ -255,6 +263,25 @@ def workloads():
         yield f"stack-edge-{op[:4]}", assemble(f"LDX {x}\nTXS\n{op}\nthere: TSX\nHLT"), op == "RET"
     for seed in range(80, 100):
         yield f"random-{seed:02}", assemble(random_program(seed, True, True, True)), False
+    # ISA v0.5. Pointers to RAM, ROM and MMIO, with a carry from X and around 65535, and one
+    # that points to itself. TSX shares its low bits with LDAP: both, one after the other.
+    def through(op, target, *before):
+        return "\n".join([f"LDI {target & 255}", "STA 0x20fe", f"LDI {target >> 8}", "STA 0x20ff", *before, f"{op} 0x20fe", "TSX", "HLT",
+                          "sub: RET"])
+    for op, target, x in (("LDAP", 0x0003, 9), ("LDAPX", 0x20FF, 255), ("LDAPX", 0xFFFF, 1), ("LDAP", 0xFF01, 9),
+                          ("STAP", 0x20FE, 9), ("STAP", 0x20FF, 9), ("STAPX", 0x21FF, 1), ("STAPX", 0xFEFF, 1),
+                          ("LDAP", 0x4000, 9), ("STAP", 0x0000, 9), ("STAPX", 0x3FFF, 1)):
+        yield (f"pointer-{op}-{target:x}", assemble(through(op, target, f"LDX {x}", "LDI 0xa5")),
+               (target, x) in ((0x4000, 9), (0, 9), (0x3FFF, 1)))
+    # X and A still being computed when the pointer is used; then the next byte of code is overwritten.
+    yield "pointer-chain", assemble(
+        "LDI 0\nSTA 0x2040\nLDI 0x21\nSTA 0x2041\nLDX 254\nINX\nSTAPX 0x2040\nLDI 0x20\nLDAPX 0x2040\nTAX\nSTAPX 0x2040\n"
+        "LDAPX 0x2040\nADD 1\nSTAP 0x2040\nLDAP 0x2040\nTXA\nHLT"), False
+    yield "pointer-overwrite", assemble(
+        "LDX 0\nloop: LDAX code\nSTAX 0x2000\nINX\nTXA\nCMP 8\nJNZ loop\n"
+        "JMP 0x2000\ncode: .byte 0x10,1,0x5a,0x06,0xff,0xff,0x04,0x20"), False
+    for seed in range(100, 130):
+        yield f"random-{seed:02}", assemble(random_program(seed, True, True, True, True)), False
 
 
 def write_rom(path, rom):

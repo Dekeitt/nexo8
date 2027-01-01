@@ -4,7 +4,7 @@ Describe el núcleo actual. Cifras y decisiones respecto a M1: [optimización](m
 
 ## Datapath y control
 
-El núcleo SystemVerilog implementa los 52 opcodes de la [ISA v0.3](isa.md). A/X son de 8 bits, PC/SP de 16 bits, Z/C de 1 bit; ALU combinacional de 8 bits con un único sumador, compartido por la aritmética, INX y el byte bajo de la dirección indexada. La ALU opera solo con registros. La dirección de la siguiente transacción se calcula al aceptar la actual y se guarda en un registro. En una forma corta se forma juntando dos bytes, sin sumar, porque el segundo acaba de salir de la memoria.
+El núcleo SystemVerilog implementa los 58 opcodes de la [ISA v0.5](isa.md). A/X son de 8 bits, PC/SP de 16 bits, Z/C de 1 bit; ALU combinacional de 8 bits con un único sumador, compartido por la aritmética, INX y el byte bajo de la dirección indexada. La ALU opera solo con registros. La dirección de la siguiente transacción se calcula al aceptar la actual y se guarda en un registro. En una forma corta se forma juntando dos bytes, sin sumar, porque el segundo acaba de salir de la memoria.
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ flowchart LR
   A --> BUS
 ```
 
-Estados de control: FETCH, IMM8, IMM16_LO, IMM16_HI, MEM_READ, MEM_WRITE, PUSH_A, POP_A, CALL_HI, CALL_LO, RET_LO, RET_HI, SLEEP, IRQ_ENTRY, IRQ_RETURN, STOP. Cada estado salvo los cuatro últimos es una transacción de bus. No hay estado de ejecución: el resultado para A, X, Z y C se calcula en el primer ciclo del FETCH siguiente. Los saltos se resuelven al aceptar su último byte. CALL deposita PC siguiente alto/bajo; RET recupera bajo/alto. CALL/RET comprueban dos bytes disponibles antes de hacer cualquier acceso. No se usan microcódigo, cachés ni ejecución especulativa.
+Estados de control: FETCH, IMM8, IMM16_LO, IMM16_HI, PTR_LO, PTR_HI, MEM_READ, MEM_WRITE, PUSH_A, POP_A, CALL_HI, CALL_LO, RET_LO, RET_HI, SLEEP, IRQ_ENTRY, IRQ_RETURN, STOP. Cada estado salvo los cuatro últimos es una transacción de bus. No hay estado de ejecución: el resultado para A, X, Z y C se calcula en el primer ciclo del FETCH siguiente. Los saltos se resuelven al aceptar su último byte. CALL deposita PC siguiente alto/bajo; RET recupera bajo/alto. CALL/RET comprueban dos bytes disponibles antes de hacer cualquier acceso. No se usan microcódigo, cachés ni ejecución especulativa.
 
 ## Espera e interrupciones
 
@@ -65,7 +65,7 @@ Para la ROM de arranque de M0: 59 instrucciones, 164 lecturas y 11 escrituras (i
 
 ## Verificación
 
-`tests/rtl_equivalence.py`: genera binarios y una traza independiente del modelo Python, ejecuta la misma ROM en el testbench con esperas pseudoaleatorias, compara en orden cada lectura, escritura, error, instrucción retirada, registros/flags/PC/SP y contadores. Cobertura funcional por retiro de 50 de los 52 opcodes (WFE e IRET tienen pruebas propias), no equivalencia formal exhaustiva. Casos: saltos tomados/no tomados, overflow y underflow de pila, llamadas anidadas, aritmética en límite, código en RAM, MMIO, direcciones inválidas, los 204 opcodes no definidos, programas aleatorios con semilla fija. Además, test de reset durante escritura detenida y desde HALT, y banco exhaustivo de ALU (786.432 combinaciones).
+`tests/rtl_equivalence.py`: genera binarios y una traza independiente del modelo Python, ejecuta la misma ROM en el testbench con esperas pseudoaleatorias, compara en orden cada lectura, escritura, error, instrucción retirada, registros/flags/PC/SP y contadores. Cobertura funcional por retiro de 56 de los 58 opcodes (WFE e IRET tienen pruebas propias), no equivalencia formal exhaustiva. Casos: saltos tomados/no tomados, overflow y underflow de pila, llamadas anidadas, aritmética en límite, código en RAM, MMIO, direcciones inválidas, los 198 opcodes no definidos, programas aleatorios con semilla fija. Además, test de reset durante escritura detenida y desde HALT, y banco exhaustivo de ALU (786.432 combinaciones).
 
 `tests/formal.sh` demuestra por inducción los invariantes de pila, dirección, handshake e interrupción, y la equivalencia de la ALU con la de M1. Las mismas trazas se comparan también con la CPU en el bus del SoC.
 
