@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Nexo8 ISA v0.4, in-order core whose execute step overlaps the next opcode fetch.
+// Nexo8 ISA v0.5, in-order core whose execute step overlaps the next opcode fetch.
 // The bus is never idle: without wait states an instruction takes exactly as many
 // cycles as it makes transfers, except that interrupt entry and return each take one
 // cycle without a transfer, and WFE waits off the bus. That needs no speculation, so there is nothing to
@@ -34,9 +34,9 @@ module nexo8_cpu (
                            F_OVERFLOW = 3'd3, F_UNDERFLOW = 3'd4;
     localparam logic [2:0] ALU_ADD = 3'd0, ALU_ADC = 3'd1, ALU_SUB = 3'd2,
                            ALU_OR = 3'd4;
-    typedef enum logic [3:0] {
+    typedef enum logic [4:0] {
         FETCH, IMM8, IMM16_LO, IMM16_HI,
-        MEM_READ, MEM_WRITE, PUSH_A, POP_A,
+        PTR_LO, PTR_HI, MEM_READ, MEM_WRITE, PUSH_A, POP_A,
         CALL_HI, CALL_LO, RET_LO, RET_HI,
         SLEEP, IRQ_ENTRY, IRQ_RETURN, STOP
     } state_t;
@@ -66,7 +66,7 @@ module nexo8_cpu (
             8'h36, 8'h37, 8'h38: operand_bytes = 2'd0;
             8'h10, 8'h13, 8'h20, 8'h21, 8'h22,
             8'h23, 8'h24, 8'h25, 8'h26,
-            8'h51, 8'h52, 8'h68, 8'h69, 8'h6a, 8'h6b, 8'h6c, 8'h6d, 8'h6e,
+            8'h51, 8'h52, 8'h59, 8'h5a, 8'h5d, 8'h5e, 8'h68, 8'h69, 8'h6a, 8'h6b, 8'h6c, 8'h6d, 8'h6e,
             8'h70, 8'h71, 8'h72, 8'h73, 8'h74: operand_bytes = 2'd1;
             8'h11, 8'h12, 8'h15, 8'h16,
             8'h28, 8'h29, 8'h2a, 8'h2b, 8'h2c, 8'h2d, 8'h2e, 8'h30, 8'h31,
@@ -77,11 +77,16 @@ module nexo8_cpu (
 
     // Bit 6 marks the short form, with one byte of address. The rest of the opcode is
     // the same, and an undefined one never gets past FETCH, so the bit is ignored
-    // wherever the operation itself is decoded.
+    // wherever the operation itself is decoded. 59, 5A, 5D and 5E are 11, 12, 15 and 16
+    // with the address read from the data page: bit 3 tells them apart from 51 and 52, and
+    // the short bit tells 59 from TSX.
     logic short_form;
     logic [5:0] op;
+    logic pointer, indexed;
     assign short_form = opcode[6];
     assign op = opcode[5:0];
+    assign pointer = op[5:3] == 3'b011;            // in a short form
+    assign indexed = op[5:4] == 2'b01 && (op[2:0] == 3'd5 || op[2:0] == 3'd6);
 
     // The stack holds 0..8192 free bytes. SP starts at 4000, only checked
     // instructions move it, and TXS sets it to 3Fxx, so 14 bits describe every reachable value and the
@@ -107,14 +112,14 @@ module nexo8_cpu (
         alu_op = ALU_ADD;
         alu_cin = c_reg;
         if (!executing) begin
-            if (op == 6'h15 || op == 6'h16) alu_a = x_reg;
+            if (indexed) alu_a = x_reg;
         end else casez (op) // 2x: immediate or, with bit 3, from memory
             6'h14: begin // INX = X + 0 + 1
                 alu_a = x_reg; alu_b = 8'h00; alu_op = ALU_ADC; alu_cin = 1'b1;
             end
             6'h17: begin alu_a = a_reg; alu_b = 8'h00; end
             6'h18: begin alu_a = x_reg; alu_b = 8'h00; end
-            6'h19: begin alu_a = sp[7:0]; alu_b = 8'h00; end
+            6'h19: if (!short_form) begin alu_a = sp[7:0]; alu_b = 8'h00; end
             6'b10_?000: alu_a = a_reg;
             6'b10_?110: begin alu_a = a_reg; alu_op = ALU_ADC; end
             6'b10_?001, 6'b10_?101: begin alu_a = a_reg; alu_op = ALU_SUB; end
@@ -129,7 +134,7 @@ module nexo8_cpu (
 
     logic write_a, write_x, write_c;
     assign write_x = executing && (op == 6'h13 || op == 6'h14 || op == 6'h17 ||
-                                   op == 6'h19);
+                                   op == 6'h19 && !short_form);
     assign write_a = executing && !write_x &&
                      !(op[5] && op[2:0] == 3'd5); // CMP and CMPM discard
     assign write_c = executing && op[5:4] == 2'b10;
@@ -177,6 +182,8 @@ module nexo8_cpu (
                 if (short_form && (memory_op || taken)) next_addr = short_target;
                 else redirect = 1'b0;
             IMM16_LO: redirect = 1'b0;
+            PTR_LO: next_addr = {8'h20, bus_addr[7:1], 1'b1}; // no carry: it starts even
+            PTR_HI: next_addr = target;
             IMM16_HI:
                 if (memory_op || taken) next_addr = target;
                 else if (opcode == 8'h35) next_addr = {3'b001, stack_step[12:0]};
@@ -312,7 +319,7 @@ module nexo8_cpu (
                             executing <= 1'b1;
                             finish_instruction();
                         end else if (memory_op)
-                            state <= op == 6'h12 ? MEM_WRITE : MEM_READ;
+                            state <= pointer ? PTR_LO : op == 6'h12 ? MEM_WRITE : MEM_READ;
                         else begin
                             if (taken) pc <= short_target;
                             finish_instruction();
@@ -321,6 +328,8 @@ module nexo8_cpu (
                         executing <= 1'b1;
                         finish_instruction();
                     end
+                    PTR_LO: state <= PTR_HI;
+                    PTR_HI: state <= op[1] ? MEM_WRITE : MEM_READ;
                     IMM16_LO: state <= IMM16_HI;
                     IMM16_HI: case (opcode)
                         8'h11, 8'h15, 8'h28, 8'h29, 8'h2a, 8'h2b,
@@ -393,8 +402,8 @@ module nexo8_cpu (
     logic started = 1'b0, was_stalled = 1'b0, held_write;
     logic was_quiet = 1'b0;
     logic [15:0] held_addr;
-    logic [173:0] held_registers;
-    wire [173:0] registers = {state, opcode, operand, executing, a_reg, x_reg, z_reg, c_reg,
+    logic [174:0] held_registers;
+    wire [174:0] registers = {state, opcode, operand, executing, a_reg, x_reg, z_reg, c_reg,
         saved_pc, saved_a, saved_x, saved_z, saved_c, stack_free, pc, bus_addr, irq_enabled,
         irq_active, halted, faulted, fault_code, retire_pc, retire_opcode, instruction_pc};
     logic [7:0] held_wdata;
@@ -415,6 +424,9 @@ module nexo8_cpu (
         assert (sp >= 16'h2000 && sp <= 16'h4000);
         if (fetching || state == SLEEP) assert (bus_addr == pc);
         if (state == IMM8) assert (operand_bytes(opcode) == 2'd1);
+        if (state == PTR_LO || state == PTR_HI)
+            assert (short_form && pointer && !bus_write && bus_addr[15:8] == 8'h20);
+        if (state == PTR_HI) assert (bus_addr[0]);
         if (state == IMM16_LO || state == IMM16_HI)
             assert (operand_bytes(opcode) == 2'd2);
         if (state == PUSH_A || state == CALL_HI || state == CALL_LO) begin

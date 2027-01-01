@@ -35,6 +35,9 @@ DATA_PAGE = 0x20
 JUMPS = ("JMP", "JZ", "JNZ", "JC", "JNC")
 ISA |= {name + ".S": (ISA[name][0] | 0x40, 1) for name in (
     "LDA", "STA", "ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM", *JUMPS)}
+# Through a pointer: its low byte is at an even address of the data page, the high one next.
+POINTERS = ("LDAP", "STAP", "LDAPX", "STAPX")
+ISA |= {"LDAP": (0x59, 1), "STAP": (0x5A, 1), "LDAPX": (0x5D, 1), "STAPX": (0x5E, 1)}
 DECODE = {opcode: (name, width) for name, (opcode, width) in ISA.items()}
 
 
@@ -153,6 +156,10 @@ class CPU:
         if op.endswith(".S"):
             op, opcode = op[:-2], opcode & ~0x40
             arg |= (operand_page if op in JUMPS else DATA_PAGE) << 8
+        elif op in POINTERS:
+            low = DATA_PAGE << 8 | arg
+            arg = self.bus.read(low) | self.bus.read(low | 1) << 8
+            op = op.replace("P", "", 1)
         if 0x28 <= opcode <= 0x2E:
             op, arg = op[:-1], self.bus.read(arg)
 

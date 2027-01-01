@@ -59,6 +59,8 @@ Las filas sin añadir son un techo: suponen que cada sitio puede cambiarse sin g
 
 ### La siguiente candidata: punteros
 
+**Hecho en la [v0.5](pointers.md):** −11 % de los ciclos de la serpiente y −7 % de los de NexoOS, medidos. Lo que sigue es la estimación previa.
+
 La CPU no puede leer ni escribir en una dirección guardada en memoria. El cargador, `putc` y la serpiente lo resuelven modificando su propio código en RAM o pidiendo una copia de una palabra a la GPU. Estimación a mano de una carga y un guardado por puntero en la página 20h (`LDA (p)`, sin X, que esas rutinas deben conservar: 2 bytes, 5 ciclos), que **no existen**:
 
 | | Ahora | Con puntero | En el total |

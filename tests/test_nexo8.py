@@ -191,6 +191,34 @@ class CompactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 2: unknown label nowhere"):
             assemble(".compact\nJMP nowhere")
 
+    def test_pointers(self):
+        code = assemble("LDAP 0x2040\nSTAP 0x20fe\nLDAPX p\nSTAPX p\np = 0x2042")
+        self.assertEqual(code, bytes([0x59, 0x40, 0x5A, 0xFE, 0x5D, 0x42, 0x5E, 0x42]))
+        for bad in ("LDAP 0x2041", "STAPX 0x2141", "LDAPX 0x3040", "STAP 0x40", "LDAP"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError): assemble(bad)
+        # A page copied, and one byte of the next, without code that changes itself.
+        cpu = CPU(Bus(assemble("""
+            LDI 0x40
+            STA 0x2010
+            LDI 0x21
+            STA 0x2011
+            LDX 0
+        loop: LDAX 0x0000
+            STAPX 0x2010
+            INX
+            JNZ loop
+            LDA 0x2011
+            ADD 1
+            STA 0x2011
+            LDAP 0x2010
+            JZ last
+        last: LDI 7
+            STAP 0x2010
+            HLT""")))
+        cpu.run()
+        self.assertEqual(bytes(cpu.bus.ram[0x140:0x240]), cpu.bus.rom[:256])
+        self.assertEqual(cpu.bus.ram[0x240], 7)
+
 
 if __name__ == "__main__":
     unittest.main()

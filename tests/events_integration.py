@@ -24,10 +24,10 @@ class SampledBus(Bus):
 def random_program(rng,compact):
     """Random main program and handler; the handler ends in IRET."""
     simple=["INX","TAX","TXA","TSX","NOP","LDI {i}","LDX {i}","ADD {i}","ADC {i}","SUB {i}","AND {i}",
-            "OR {i}","XOR {i}","CMP {i}","LDA {m}","STA {m}","LDAX {m}","STAX {m}","ADDM {m}",
-            "ADCM {m}","SUBM {m}","CMPM {m}","PUSH\n POP","CALL sub","EI"]
+            "OR {i}","XOR {i}","CMP {i}","LDA {m}","STA {m}","LDAX {m}","STAX {w}","ADDM {m}",
+            "ADCM {m}","SUBM {m}","CMPM {m}","LDAP {p}","STAP {p}","LDAPX {p}","STAPX {p}","PUSH\n POP","CALL sub","EI"]
     def line(ops):
-        return " "+rng.choice(ops).format(i=rng.randrange(256),m=hex(0x2000+rng.randrange(64)))
+        return " "+rng.choice(ops).format(i=rng.randrange(256),m=hex(0x2000+rng.randrange(64)),w=hex(0x2100+rng.randrange(64)),p=hex(0x20f8+2*rng.randrange(4)))
     def block(prefix,count,ops):
         out=[]
         for n in range(count):
@@ -38,7 +38,9 @@ def random_program(rng,compact):
         return out
     text=[" JMP main"]+[" NOP"]*12+[".compact"]*compact+["irq:"]
     text+=block("h",rng.randrange(1,8),simple+["WFE"]*(rng.random()<.3))+[" IRET","sub:"]
-    text+=block("s",rng.randrange(3),[op for op in simple if op!="CALL sub"])+[" RET","main:"," EI","again:"]
+    text+=block("s",rng.randrange(3),[op for op in simple if op!="CALL sub"])+[" RET","main:"]
+    for n in range(4): text+=[f" LDI {64*n}",f" STA {0x20f8+2*n}"," LDI 0x22",f" STA {0x20f9+2*n}"]
+    text+=[" EI","again:"]
     text+=block("m",40,simple+["EI","WFE","DI"])+[" JMP again"]
     return assemble("\n".join(text)+"\n")
 
@@ -56,7 +58,7 @@ def check_random(exe,rom,image,seed):
         actual=tuple(int(v,16) for v in trace[:-1])
         assert actual==expected,(seed,n,actual,expected)
     ram=bytes(int(v,16) for line in lines if line.startswith("M ") for v in line.split()[1:])
-    assert ram==bytes(cpu.bus.ram[:320]),(seed,"RAM")
+    assert ram==bytes(cpu.bus.ram[:1024]),(seed,"RAM")
     return len(traces),entries
 
 

@@ -44,7 +44,7 @@ module tb_cpu_irq;
         repeat (2) @(negedge clk);
         rst = 1'b0;
         repeat (4000) @(negedge clk);
-        for (integer i = 0; i < 320; i = i + 16) begin
+        for (integer i = 0; i < 1024; i = i + 16) begin
             $write("M");
             for (integer j = 0; j < 16; j = j + 1) $write(" %h", ram[i+j]);
             $write("\n");

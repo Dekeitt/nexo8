@@ -16,7 +16,7 @@ Construir una máquina pequeña, rápida para sus propias cargas de trabajo, pre
 
 ## Estado
 
-**ISA v0.4 experimental / M4** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.8](os/README.md): monitor ROM interactivo, [multitarea](docs/tasks.md), [archivos con nombre](docs/nexofs.md), aplicaciones nativas de hasta 7,5 KiB que arrancan desde la FRAM y [un juego](os/README.md#serpiente). La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md); la v0.3, [direcciones y saltos cortos](docs/short-forms.md); la v0.4, acceso al puntero de pila. [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). [M3.3](docs/m33-storage.md) añade controlador SPI FRAM y almacén persistente. [M4](docs/gpu-m4.md) añade Nexo2D: texto, teselas, sprites, DMA y salida DVI. [M5](hardware/pcb/README.md): esquemático en borrador de la placa propia. [M6](docs/m6-asic.md): estudio previo del chip. Pruebas físicas pendientes.
+**ISA v0.5 experimental / M4** · CPU sin ciclos muertos, SoC RTL con ROM, RAM, UART TX/RX y temporizador y [lectura adelantada](docs/m1-optimization.md), más [NexoOS 0.8](os/README.md): monitor ROM interactivo, [multitarea](docs/tasks.md), [archivos con nombre](docs/nexofs.md), aplicaciones nativas de hasta 7,5 KiB que arrancan desde la FRAM y [un juego](os/README.md#serpiente). La ISA v0.2 añade [operar A con memoria](docs/memory-alu.md) e [IRQ y WFE](docs/events-m3.md); la v0.3, [direcciones y saltos cortos](docs/short-forms.md); la v0.4, acceso al puntero de pila; la v0.5, [punteros](docs/pointers.md). [Resultados M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M3.2](docs/m32-validation.md). [M3.3](docs/m33-storage.md) añade controlador SPI FRAM y almacén persistente. [M4](docs/gpu-m4.md) añade Nexo2D: texto, teselas, sprites, DMA y salida DVI. [M5](hardware/pcb/README.md): esquemático en borrador de la placa propia. [M6](docs/m6-asic.md): estudio previo del chip. Pruebas físicas pendientes.
 
 ## Prueba rápida
 
@@ -68,7 +68,7 @@ flowchart TD
 
 | Área | Documentación |
 |---|---|
-| CPU y conjunto de instrucciones | [ISA v0.3](docs/isa.md) |
+| CPU y conjunto de instrucciones | [ISA v0.5](docs/isa.md) |
 | SoC, memoria, GPU y PCB | [Arquitectura](docs/architecture.md) |
 | Sistema operativo y ABI | [NexoOS](os/README.md) · [Investigación M3](docs/m3-os-research.md) · [IRQ/WFE](docs/events-m3.md) · [validación M3.2](docs/m32-validation.md) |
 | Métricas y metodología | [Rendimiento](docs/benchmarks.md) |
