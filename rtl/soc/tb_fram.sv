@@ -50,6 +50,7 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
             if(error!==bad || (!write && !bad && rdata!==expected))
                 $fatal(1,"bad transfer %h: got %h expected %h, error %b",address,rdata,expected,error);
             waited=latency;
+            if(write && address==16'hff0d) crc_add(value);
             if(address==16'hff0a) crc_add(write ? value : expected);
             if(write && address==16'hff0b) crc[7:0]=value;
             if(write && address==16'hff0c) crc[15:8]=value;
@@ -76,8 +77,10 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
         repeat(40) @(negedge clk);
         access(0,16'hff0a,0,8'h85,0);
         if(waited!=0) $fatal(1,"second byte was not read ahead");
-        access(0,16'hff0d,0,0,1);
-        access(1,16'hff0d,0,0,1);
+        access(0,16'hff0f,0,0,1);
+        access(0,16'hff0d,0,0,1); // write only
+        access(1,16'hff0f,0,0,1);
+        access(0,16'hff0e,0,8'd103,0); access(1,16'hff0e,8'd7,0,0); access(0,16'hff0e,0,8'd7,0);
         quiet(2);
         // The byte at 1 was read ahead before the pause, and is still good after it.
         access(0,16'hff0a,0,8'hff,0);
@@ -117,7 +120,7 @@ module tb_fram #(parameter ROM_FILE="build/boot.hex", USE_SPRAM=0);
         for(n=0;n<10000;n=n+1) begin
             kind=$urandom(seed)%16;
             if(kind==15) crc_check;
-            else if(kind==14 && $urandom(seed)%4==0) access(1,$urandom(seed)%2 ? 16'hff0b : 16'hff0c,$urandom(seed),0,0);
+            else if(kind==14 && $urandom(seed)%4==0) access(1,16'hff0b+$urandom(seed)%3,$urandom(seed),0,0);
             else if(kind==0) begin place=(32764+$urandom(seed)%8)%32768; seek(place); end
             else if(kind==1) begin place=(place&32512)|($urandom(seed)%4); access(1,16'hff08,place[7:0],0,0); end
             else if(kind<4) repeat($urandom(seed)%(kind==2 ? 40 : 400)) @(negedge clk);

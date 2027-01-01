@@ -12,6 +12,7 @@ from test_apps import FACE, FOOD, MOVES, ROM, SNAKE, board, find, route
 from test_storage import files
 from tools.play import Player
 from tools.rom_image import rom_text
+from tools.upload_app import load_command
 
 
 def play(foods):
@@ -48,7 +49,7 @@ def main():
     keys, player = play(3)
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        for name, data in (("rom", ROM), ("app", SNAKE), ("keys", bytes(keys))):
+        for name, data in (("rom", ROM), ("app", load_command(SNAKE)[8:]), ("keys", bytes(keys))):
             (d / name).write_text(rom_text(data) if name == "rom" else "\n".join(f"{b:02x}" for b in data))
 
         def simulate(spram):
@@ -76,7 +77,7 @@ def main():
                 load, store, start = (next(int(l.split()[1]) for l in lines if l.startswith(name))
                                       for name in ("LOAD ", "STORE ", "RUN "))
                 cycles, worst, second = next(l.split()[1:] for l in lines if l.startswith("DONE "))
-                print(f"PASS snake SPRAM={spram}: {len(SNAKE)} B loaded in {load} clocks at 750 kbaud, "
+                print(f"PASS snake SPRAM={spram}: {len(SNAKE)} B loaded in {load} clocks at 8 per bit, "
                       f"stored in {store}, run by name in {start}, "
                       f"{len(keys)} frames, busiest frame {second} of 210,000 clocks awake, "
                       f"and {worst} to keep the score")

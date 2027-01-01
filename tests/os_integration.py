@@ -40,8 +40,8 @@ def main():
     source=(ROOT/"os/nexoos.asm").read_text()
     image = assemble(source)
     # Only the opcode of each WFE changes: all addresses/firmware logic are otherwise identical.
-    waits=source.count("  WFE")  # with and without background tasks
-    assert waits==2
+    waits=source.count("  WFE")  # with and without background tasks, and two in `loadc`
+    assert waits==4
     poll=assemble(source.replace("  WFE","  NOP"))
     assert len(poll)==len(image) and sum(a!=b for a,b in zip(poll,image))==waits
     app = assemble((ROOT/"os/apps/hello.asm").read_text(), origin=0x2100, max_size=255)

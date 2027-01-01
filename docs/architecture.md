@@ -39,7 +39,9 @@
 | FF09 | 1 byte | FRAM: dirección alta R/W (7 bits) |
 | FF0A | 1 byte | FRAM: dato R/W; incrementa la dirección |
 | FF0B–FF0C | 2 bytes | FRAM: CRC de los datos, R/W, parte baja primero |
-| FF0D–FFFF | 243 bytes | Reservado/no mapeado |
+| FF0D | 1 byte | CRC W: añade un byte sin tocar la FRAM |
+| FF0E | 1 byte | [Puerto serie](serial-load.md#circuito): ciclos por bit menos uno, R/W |
+| FF0F–FFFF | 241 bytes | Reservado/no mapeado |
 
 La CPU arranca en 0000, SP=4000 (pila descendente; primer byte en 3FFF). Acceder a direcciones no mapeadas, violar permisos o desbordar la pila provoca error en el simulador.
 

@@ -174,7 +174,7 @@ def workloads():
     yield "illegal", bytes([0xff]), True
     yield "rom-write", assemble("STA 0"), True
     yield "unmapped-read", assemble("LDA 0x4000"), True
-    yield "unmapped-fetch", assemble("JMP 0xff0d"), True
+    yield "unmapped-fetch", assemble("JMP 0xff0f"), True
     yield "readonly-mmio", assemble("STA 0xff01"), True
     yield "writeonly-mmio", assemble("LDA 0xff00"), True
     yield "empty-pop", assemble("POP"), True

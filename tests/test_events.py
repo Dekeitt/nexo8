@@ -90,6 +90,6 @@ class EventTests(unittest.TestCase):
         for _ in range(100): cpu.step()
         self.assertEqual((cpu.bus.reads,cpu.retired),(count,steps))
         cpu.bus.incoming.extend(b"help\rhalt\r"); drive(cpu)
-        self.assertTrue(cpu.halted); self.assertIn(b"help info mem time cls halt",cpu.bus.output)
+        self.assertTrue(cpu.halted); self.assertIn(b"help info mem time cls fast slow halt",cpu.bus.output)
 
 if __name__=="__main__": unittest.main()

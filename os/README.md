@@ -26,6 +26,7 @@ Crear `build/` antes si no existe. El emulador es funcional (UART sin retardos y
 | `cls` | Restaura y borra la pantalla |
 | `load` | Carga binaria con eco de lectura de RAM, 1–255 bytes |
 | `loadw` | Igual, con la longitud en 2 bytes (bajo, alto): 1–7680, menos lo que ocupen las tareas |
+| `loadc`, `fast`, `slow` | [Carga seguida con CRC y velocidad del puerto](../docs/serial-load.md) |
 | `run` | Ejecuta la aplicación cargada (CALL 2100h) |
 | `halt` | HLT, reiniciar placa para volver al monitor |
 
@@ -35,7 +36,7 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (4446 B; 768 son la fuente) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (4765 B; 768 son la fuente) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Las usan también el monitor, entre órdenes, y los servicios de archivos |
 | 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |
@@ -71,7 +72,7 @@ python3 -m pip install pyserial
 python3 tools/upload_app.py /dev/ttyUSB1 build/hello-app.bin
 ```
 
-El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploader espera un prompt fresco (reset si es necesario), envía `load\r` **sin LF**, espera `READY\r\n`, envía longitud binaria 1–255 y espera su eco (`loadw` y dos bytes si la aplicación es mayor); envía cada byte solo tras recibir el eco del anterior, que se lee de RAM. Finalmente exige `\r\nLOADED\r\nnexo> `. Con `--store NOMBRE` la guarda además en la FRAM. Si hay timeout o discrepancia, no ejecutar y reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
+El puerto en el ejemplo es ilustrativo: comprobar su identificación. La utilidad espera un prompt fresco (reset si es necesario), sube la velocidad, envía el programa seguido con su CRC y exige `LOADED`; los detalles están en [carga por el cable serie](../docs/serial-load.md). Con `--store NOMBRE` lo guarda además en la FRAM. Si falla, reiniciar antes de repetir. La utilidad no ejecuta automáticamente, ni valida firmas, ni impide código hostil. Después, abrir terminal en el mismo puerto y escribir `run`: la demo de 28 B imprime `HELLO APP` y retorna. No es un formato ejecutable general ni reubicable. Una carga invalida la aplicación previa al comenzar; el código no se borra al fallar, pero `run` no lo acepta hasta completar otra carga.
 
 ### Serpiente
 

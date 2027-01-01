@@ -2,21 +2,17 @@
 // Asynchronous RX, 8N1, midpoint sampling and an elastic 16-byte FIFO.
 // No flow control; drop newest on full and set sticky overrun.
 // A bad stop bit discards the frame and sets sticky framing.
-module nexo8_uart_rx #(
-    parameter integer CLK_HZ = 12_000_000,
-    parameter integer BAUD = 115_200
-)(
+module nexo8_uart_rx (
+    input logic [7:0] last,     // clocks per bit, less one
     input logic clk, rst, rx, pop, clear_errors, flush,
     output wire available,
     output wire [7:0] data,
     output logic framing, overrun
 );
-    localparam integer DIV = (CLK_HZ + BAUD/2) / BAUD;
-    localparam integer CW = (DIV > 1) ? $clog2(DIV) : 1;
     typedef enum logic [1:0] {IDLE, START, BITS, STOP} rxstate_t;
     rxstate_t state;
     (* async_reg = "true" *) logic sync1, sync2;
-    logic [CW-1:0] count;
+    logic [7:0] count;
     logic [2:0] index;
     logic [7:0] shift;
     logic [7:0] fifo [0:15];
@@ -51,13 +47,13 @@ module nexo8_uart_rx #(
                 if (frame_end && !sync2) framing <= 1;
                 if (frame_end && sync2 && !accept_push) overrun <= 1;
                 case (state)
-                    IDLE: if (!sync2) begin state <= START; count <= DIV/2-1; end
+                    IDLE: if (!sync2) begin state <= START; count <= last >> 1; end
                     START: if (count != 0) count <= count - 1'b1;
                         else if (sync2) state <= IDLE; // false start
-                        else begin state <= BITS; count <= DIV-1; index <= 0; end
+                        else begin state <= BITS; count <= last; index <= 0; end
                     BITS: if (count != 0) count <= count - 1'b1;
                         else begin
-                            shift[index] <= sync2; count <= DIV-1;
+                            shift[index] <= sync2; count <= last;
                             if (index == 7) state <= STOP;
                             else index <= index + 1'b1;
                         end
