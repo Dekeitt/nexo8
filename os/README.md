@@ -35,7 +35,7 @@ Entrada ASCII sensible a mayúsculas, comandos exactos de hasta 31 caracteres, C
 
 | Rango | Bytes | Uso |
 |---|---:|---|
-| 0000–1FFF | 8192 ROM | Monitor ensamblado (5013 B; 768 son la fuente y 512 la tabla del CRC) y vectores; relleno hasta 8 KiB |
+| 0000–1FFF | 8192 ROM | Monitor ensamblado (4446 B; 768 son la fuente) y vectores; relleno hasta 8 KiB |
 | 2000–203F | 64 | Estado del monitor, línea y temporales |
 | 2040–20FF | 192 | Variables de la aplicación, al alcance de las [direcciones cortas](../docs/short-forms.md). Las usan también el monitor, entre órdenes, y los servicios de archivos |
 | 2100–3EFF | 7680 | Aplicación: imagen desde 2100, datos después |
@@ -77,7 +77,7 @@ El puerto en el ejemplo es ilustrativo: comprobar su identificación. El uploade
 
 ![Serpiente](../docs/img/snake.png)
 
-`os/apps/snake.asm`, 1.063 B. Teclas `w a s d`, `q` sale y `r` repite. El récord queda en el archivo `snake.hi`; `del snake.hi` lo borra. El tablero es el propio mapa de texto, la comida es un sprite y la CPU duerme entre fotogramas: jugando está despierta 691 de 210.000 ciclos en el más cargado, y 21.112 en el que guarda el récord. Sin placa, se puede jugar una partida escrita y ver el resultado:
+`os/apps/snake.asm`, 1.063 B. Teclas `w a s d`, `q` sale y `r` repite. El récord queda en el archivo `snake.hi`; `del snake.hi` lo borra. El tablero es el propio mapa de texto, la comida es un sprite y la CPU duerme entre fotogramas: jugando está despierta 691 de 210.000 ciclos en el más cargado, y 11.514 en el que guarda el récord. Sin placa, se puede jugar una partida escrita y ver el resultado:
 
 ```sh
 python3 tools/play.py os/apps/snake.asm --frames 60 --keys 20:w --png build/snake.png

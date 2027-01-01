@@ -649,9 +649,6 @@ current = 0x2025
 here = 0x2027          ; slot being used
 found = 0x2028         ; slot of the file named in the line, 255 if none
 spare = 0x2029         ; a free slot, 255 if none
-crc0 = 0x202a
-crc1 = 0x202b
-crc_x = 0x202c
 temp = 0x202d
 index = 0x202e         ; X, while it does something else
 text_at = 0x202f       ; where the text after the name starts
@@ -700,6 +697,9 @@ names = 0x3f14         ; 13 bytes each, from task 1, ending in 0
 busy = 0x3f3f          ; not 0 while the console loads: the files must wait
 fram_lo = 0xff08
 fram_hi = 0xff09
+; CRC-16/CCITT-FALSE of every byte that goes through fram_io, either way.
+crc0 = 0xff0b
+crc1 = 0xff0c
 fram_io = 0xff0a
 
 ; Tasks take turns: each runs until it calls yield, sleep or getc. Preserves X.
@@ -1394,7 +1394,6 @@ put_loop:
 put_byte:
   LDAPX store
   STA fram_io
-  CALL crc_add
   INX
   JNZ put_count
   CALL store_page
@@ -1423,32 +1422,27 @@ put_low:
   LDI 1                ; read it all back
   CALL fs_pass
   JNZ ask_broken
-  CALL crc_start
-  LDX 1
-put_crc:
-  LDAX node
-  CALL crc_add
-  INX
-  TXA
-  CMP 49
-  JNZ put_crc
-  LDA crc1
-  STA node + 49
-  LDA crc0
-  STA node + 50
   LDI 0
   CALL node_mark
   JNZ ask_broken
   LDI 1
   CALL node_seek
+  CALL crc_start
   LDX 1
 put_node:
   LDAX node
   STA fram_io
   INX
   TXA
-  CMP 51
+  CMP 49
   JNZ put_node
+  LDA crc0
+  STA node + 50
+  LDA crc1
+  STA node + 49
+  STA fram_io
+  LDA node + 50
+  STA fram_io
   LDI 1
   CALL node_seek
   LDX 1
@@ -1737,7 +1731,6 @@ node_body:
 node_loop:
   LDA fram_io
   STAX node
-  CALL crc_add
   INX
   TXA
   CMP 51
@@ -1789,9 +1782,6 @@ read_byte:
   ADC 0
   STA at1
   LDA fram_io
-  STA temp
-  CALL crc_add
-  LDA temp
   CMP 0
   RET
 fs_load:               ; the whole file of node to `store`
@@ -1800,7 +1790,7 @@ fs_load:               ; the whole file of node to `store`
   JNZ ask_broken
   JMP ask_good
 ; Read the whole file of node: Z=1 if its CRC is right. A = 0 also copies it to `store`.
-; The same as fs_read and crc_add, without their calls: this is most of the time of a file.
+; The same as fs_read, a block at a time.
 fs_pass:
   STA dry
   CALL fs_rewind
@@ -1822,30 +1812,18 @@ pass_limit:
   LDI 0
   STA fram_lo
   LDX 0
-pass_byte:
   LDA dry
   JNZ pass_dry
+pass_byte:
   LDA fram_io
   STAPX store
-pass_crc:
-  XORM crc1
-  STA crc1
+  INX
   TXA
-  STA crc_x
-  LDA crc1
-  TAX
-  LDAX crc_high
-  XORM crc0
-  STA crc1
-  LDAX crc_low
-  STA crc0
-  LDA crc_x
-  ADD 1
-  TAX
   CMPM limit
   JNZ pass_byte
-  TXA
-  JNZ fs_check
+pass_end:
+  LDA limit
+  JNZ fs_check         ; that was the last block
   CALL store_page
   LDA at1
   ADD 1
@@ -1853,70 +1831,24 @@ pass_crc:
   JMP pass_block
 pass_dry:
   LDA fram_io
-  JMP pass_crc
-fs_check:              ; Z=1 if what was read has the CRC of node
-  LDA node + 47
-  CALL crc_add
-  LDA node + 48
-  CALL crc_add
-  LDA crc0
-  ORM crc1
-  RET
-crc_add:               ; CRC-16/CCITT-FALSE. Preserves X
-  XORM crc1
-  STA crc1
+  INX
   TXA
-  STA crc_x
+  CMPM limit
+  JNZ pass_dry
+  JMP pass_end
+fs_check:              ; Z=1 if what was read has the CRC of node
   LDA crc1
-  TAX
-  LDAX crc_high
-  XORM crc0
-  STA crc1
-  LDAX crc_low
-  STA crc0
-  LDA crc_x
-  TAX
+  CMPM node + 47
+  JNZ check_end
+  LDA crc0
+  CMPM node + 48
+check_end:
   RET
 
 ; 16 text colours, low byte {green, blue} then red. 1 is the paper, 15 the ink.
 colours:
   .byte 0,0,19,0,162,2,170,2,34,10,42,10,82,10,170,10
   .byte 85,5,95,5,245,5,255,5,85,15,95,15,245,15,255,15
-; CRC-16 of each byte, polynomial 1021: the high halves, then the low ones.
-crc_high:
-  .byte 0,16,32,48,64,80,96,112,129,145,161,177,193,209,225,241
-  .byte 18,2,50,34,82,66,114,98,147,131,179,163,211,195,243,227
-  .byte 36,52,4,20,100,116,68,84,165,181,133,149,229,245,197,213
-  .byte 54,38,22,6,118,102,86,70,183,167,151,135,247,231,215,199
-  .byte 72,88,104,120,8,24,40,56,201,217,233,249,137,153,169,185
-  .byte 90,74,122,106,26,10,58,42,219,203,251,235,155,139,187,171
-  .byte 108,124,76,92,44,60,12,28,237,253,205,221,173,189,141,157
-  .byte 126,110,94,78,62,46,30,14,255,239,223,207,191,175,159,143
-  .byte 145,129,177,161,209,193,241,225,16,0,48,32,80,64,112,96
-  .byte 131,147,163,179,195,211,227,243,2,18,34,50,66,82,98,114
-  .byte 181,165,149,133,245,229,213,197,52,36,20,4,116,100,84,68
-  .byte 167,183,135,151,231,247,199,215,38,54,6,22,102,118,70,86
-  .byte 217,201,249,233,153,137,185,169,88,72,120,104,24,8,56,40
-  .byte 203,219,235,251,139,155,171,187,74,90,106,122,10,26,42,58
-  .byte 253,237,221,205,189,173,157,141,124,108,92,76,60,44,28,12
-  .byte 239,255,207,223,175,191,143,159,110,126,78,94,46,62,14,30
-crc_low:
-  .byte 0,33,66,99,132,165,198,231,8,41,74,107,140,173,206,239
-  .byte 49,16,115,82,181,148,247,214,57,24,123,90,189,156,255,222
-  .byte 98,67,32,1,230,199,164,133,106,75,40,9,238,207,172,141
-  .byte 83,114,17,48,215,246,149,180,91,122,25,56,223,254,157,188
-  .byte 196,229,134,167,64,97,2,35,204,237,142,175,72,105,10,43
-  .byte 245,212,183,150,113,80,51,18,253,220,191,158,121,88,59,26
-  .byte 166,135,228,197,34,3,96,65,174,143,236,205,42,11,104,73
-  .byte 151,182,213,244,19,50,81,112,159,190,221,252,27,58,89,120
-  .byte 136,169,202,235,12,45,78,111,128,161,194,227,4,37,70,103
-  .byte 185,152,251,218,61,28,127,94,177,144,243,210,53,20,119,86
-  .byte 234,203,168,137,110,79,44,13,226,195,160,129,102,71,36,5
-  .byte 219,250,153,184,95,126,29,60,211,242,145,176,87,118,21,52
-  .byte 76,109,14,47,200,233,138,171,68,101,6,39,192,225,130,163
-  .byte 125,92,63,30,249,216,187,154,117,84,55,22,241,208,179,146
-  .byte 46,15,108,77,170,139,232,201,38,7,100,69,162,131,224,193
-  .byte 31,62,93,124,155,186,217,248,23,54,85,116,147,178,209,240
 ; Generated by tools/font.py: characters 32 to 127.
 font:
   .byte 0,0,0,0,0,0,0,0,16,16,16,16,16,0,16,0

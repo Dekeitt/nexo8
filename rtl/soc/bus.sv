@@ -53,10 +53,20 @@ module nexo8_soc_bus #(
         .wr(wr), .address(fram_address), .wdata(wdata), .ready(fram_ready),
         .rdata(fram_data), .miso(fram_miso), .cs_n(fram_cs_n),
         .sck(fram_sck), .mosi(fram_mosi));
+    // CRC-16/CCITT-FALSE of the bytes read and written at FF0A, in any order.
+    logic [15:0] fram_crc;
+    wire [7:0] crc_first = fram_crc[15:8] ^ (wr ? wdata : fram_data);
+    wire [7:0] crc_byte = crc_first ^ (crc_first >> 4);
     always_ff @(posedge clk) begin
-        if (rst || !init_done) fram_address <= 0;
-        else if (valid && ready && !error) begin
-            if (addr == 16'hff0a) fram_address <= fram_address + 15'd1;
+        if (rst || !init_done) begin
+            fram_address <= 0; fram_crc <= 16'hffff;
+        end else if (valid && ready && !error) begin
+            if (addr == 16'hff0a) begin
+                fram_address <= fram_address + 15'd1;
+                fram_crc <= {fram_crc[7:0],8'b0} ^ {crc_byte[3:0],12'b0} ^ {3'b0,crc_byte,5'b0} ^ {8'b0,crc_byte};
+            end
+            else if (wr && addr == 16'hff0b) fram_crc[7:0] <= wdata;
+            else if (wr && addr == 16'hff0c) fram_crc[15:8] <= wdata;
             else if (wr && addr == 16'hff08) fram_address[7:0] <= wdata;
             else if (wr && addr == 16'hff09) fram_address[14:8] <= wdata[6:0];
         end
@@ -145,7 +155,8 @@ module nexo8_soc_bus #(
                     ready = 1'b1;
                     if (wr) begin
                         error = !(addr == 16'hff03 || addr == 16'hff06 ||
-                                  addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09);
+                                  addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09 ||
+                                  addr == 16'hff0b || addr == 16'hff0c);
                         rx_clear = addr == 16'hff03 && wdata[0];
                         rx_flush = addr == 16'hff03 && wdata[1];
                         mask_write = addr == 16'hff06;
@@ -153,7 +164,8 @@ module nexo8_soc_bus #(
                     end else begin
                         error = !(addr == UART_STATUS || addr == 16'hff02 ||
                                   addr == 16'hff04 || addr == 16'hff05 ||
-                                  addr == 16'hff06 || addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09);
+                                  addr == 16'hff06 || addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09 ||
+                                  addr == 16'hff0b || addr == 16'hff0c);
                         rx_pop = addr == 16'hff02;
                         timer_capture = addr == 16'hff04;
                     end
@@ -180,6 +192,8 @@ module nexo8_soc_bus #(
         4'd8: io_data = fram_address[7:0];
         4'd9: io_data = {1'b0, fram_address[14:8]};
         4'd10: io_data = fram_data;
+        4'd11: io_data = fram_crc[7:0];
+        4'd12: io_data = fram_crc[15:8];
         default: io_data = 8'h00;
     endcase
 
@@ -204,8 +218,8 @@ endmodule
 // accepted at once and sent while the CPU goes on. Any other access ends the burst, and so
 // does a pause, so CS is high and SCK still whenever the memory is not in use.
 // Each write burst is WREN (a separate CS pulse), then WRITE/address/data.
-// At 12.56 MHz and HALF_PERIOD=2: SCK=3.1 MHz, of the 25 that the FM25V02A takes.
-module nexo8_fram #(parameter integer HALF_PERIOD=2, PAUSE_BITS=8)(
+// At 12.56 MHz and HALF_PERIOD=1: SCK=6.3 MHz, of the 25 that the FM25V02A takes.
+module nexo8_fram #(parameter integer HALF_PERIOD=1, PAUSE_BITS=8)(
     input wire clk, rst, request, wr,
     input wire seek,             // the address is changing
     input wire [14:0] address,   // advances when a request is accepted
@@ -217,6 +231,7 @@ module nexo8_fram #(parameter integer HALF_PERIOD=2, PAUSE_BITS=8)(
     output wire mosi
 );
     localparam integer CW = (HALF_PERIOD > 1) ? $clog2(HALF_PERIOD) : 1;
+    localparam integer HIGH = (HALF_PERIOD > 1) ? HALF_PERIOD : 2; // clocks with CS high
     localparam [1:0] IDLE=0, SHIFT=1, OPEN=2, GAP=3; // OPEN: between bytes, CS low
     logic [1:0] state;
     logic [CW-1:0] div;
@@ -280,8 +295,9 @@ module nexo8_fram #(parameter integer HALF_PERIOD=2, PAUSE_BITS=8)(
                         cs_n <= 1; state <= GAP;
                     end
                 end
-                GAP: if (tick) begin
-                    state <= IDLE;
+                GAP: if (div != HIGH-1) div <= div+1'b1;
+                else begin
+                    div <= 0; state <= IDLE;
                     if (enable_phase) begin
                         enable_phase <= 0; remaining <= 5'd31;
                         cs_n <= 0; state <= SHIFT;

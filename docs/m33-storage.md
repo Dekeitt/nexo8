@@ -21,8 +21,10 @@ Un controlador sin memoria interna de almacenamiento conecta un dispositivo SPI 
 | FF08 | Parte baja de dirección, R/W |
 | FF09 | Parte alta, R/W; bit 7 ignorado |
 | FF0A | Dato, R/W; una lectura espera al dato, una escritura solo si la anterior no ha salido; auto-incremento módulo 32768 |
+| FF0B | Parte baja del CRC de lo que pasa por FF0A, R/W |
+| FF0C | Parte alta del CRC, R/W |
 
-CS se libera entre WREN y WRITE y al acabar cada [ráfaga](#ráfagas); SCK solo con trabajo, a 3,1 MHz. No hay polling del firmware. No hay DMA. No hay enumeración del dispositivo, identificación JEDEC, protección contra accesos de código no confiable ni garantía eléctrica. Un dispositivo ausente con MISO alto deja bancos inválidos y las escrituras devuelven ERR storage por verificación. Si se desconecta durante una actualización no se puede certificar qué ocurrió. No se expone el resto de la FRAM como un sistema de archivos arbitrario.
+CS se libera entre WREN y WRITE y al acabar cada [ráfaga](#ráfagas); SCK solo con trabajo, a 6,3 MHz. No hay polling del firmware. No hay DMA. No hay enumeración del dispositivo, identificación JEDEC, protección contra accesos de código no confiable ni garantía eléctrica. Un dispositivo ausente con MISO alto deja bancos inválidos y las escrituras devuelven ERR storage por verificación. Si se desconecta durante una actualización no se puede certificar qué ocurrió. No se expone el resto de la FRAM como un sistema de archivos arbitrario.
 
 ## Ráfagas
 
@@ -31,18 +33,33 @@ CS se libera entre WREN y WRITE y al acabar cada [ráfaga](#ráfagas); SCK solo 
 - **Lectura:** tras entregar un byte se pide el siguiente, mientras la CPU trabaja con el anterior.
 - **Escritura:** la CPU sigue en cuanto la deja pedida. El orden se conserva, y una lectura posterior espera a que termine; por eso una comprobación lee de verdad lo escrito.
 - **Fin:** cambiar FF08 o FF09, pasar de leer a escribir o al revés, o 256 ciclos sin pedir nada. En reposo, CS está alto y el reloj parado.
-- **Reloj:** de 1 a 3,1 MHz. El chip admite 25 o más. Con 32 ciclos por byte, la CPU ya no espera, así que subirlo más no aporta nada.
-- **CS:** sube al menos un ciclo, 80 ns, después de que baje el reloj. Antes subía a la vez, y el chip pide 10 ns.
+- **Reloj:** de 1 a 6,3 MHz, la mitad del reloj de la CPU. El chip admite 25 o más. Con 16 ciclos por byte, el bucle de copia de NexoOS ya no espera. Si en la placa hiciera falta ir más despacio, `HALF_PERIOD=2` en `nexo8_fram` lo deja en 3,1 MHz.
+- **CS:** se queda alto al menos dos ciclos, 160 ns; el chip pide entre 40 y 60. Y sube al menos un ciclo, 80 ns, después de que baje el reloj. Antes subía a la vez, y el chip pide 10 ns.
 
 | | Ciclos de CPU en espera |
 |---|---:|
-| Primer byte de una lectura | unos 130, antes unos 390 |
-| Los siguientes, si pasan 32 ciclos entre uno y otro | 0 |
+| Primer byte de una lectura | unos 66, antes unos 390 |
+| Los siguientes, si pasan 16 ciclos entre uno y otro | 0 |
 | Escritura | 0 si la anterior ya ha salido |
 
 Cuesta 134 puertas, el 1,9 % del sistema, y unas 30 celdas de la iCEBreaker. El reloj máximo estimado sigue en unos 20 MHz. Ver [tiempos con archivos](nexofs.md#comprobado).
 
 `rtl/soc/tb_fram.sv` comprueba la orden única, la vuelta de 7FFF a 0, el reposo, un corte por reset, cada cambio de dirección en cada instante de un byte, y 10.000 accesos al azar contra un modelo que también vigila los márgenes de CS. 14 errores introducidos a propósito en el controlador, los 14 detectados. Sin probar con una FRAM real.
+
+## CRC en el circuito
+
+2027-01-01. Cada byte leído o escrito en FF0A entra también en un CRC-16/CCITT-FALSE, sin ciclos de más. Un programa escribe FF en FF0B y FF0C, pasa los datos y lee ahí el resultado. Cambiar la dirección no lo altera, así que un archivo repartido en varios bloques da un solo CRC; para continuar uno, se escribe el valor guardado.
+
+NexoOS lo usa en todos los archivos. El formato del disco no cambia.
+
+| | CRC en el programa | CRC en el circuito |
+|---|---:|---:|
+| Trabajo de la CPU por byte, además de copiarlo | una tabla y 12 instrucciones | 0 |
+| ROM de NexoOS, en bytes | 5.013 | 4.446 |
+| Puertas del sistema, con el bus más rápido | 7.321 | 7.462 (+1,9 %) |
+| Celdas de la iCEBreaker | 2.775 | 2.832 |
+
+El reloj máximo estimado sigue en unos 20 MHz. `rtl/soc/tb_fram.sv` compara el CRC con su definición, bit a bit, mezclado con los accesos al azar: 7 errores más introducidos a propósito, los 7 detectados.
 
 ## NexoFS v0
 

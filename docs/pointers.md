@@ -41,7 +41,7 @@ En el SoC simulado, con sus memorias:
 | Arrancarla desde la FRAM, en ciclos | 644.630 | 611.570 |
 | ROM de NexoOS, en bytes | 5.013 | 4.940 |
 
-Después, las [ráfagas de la FRAM](m33-storage.md#ráfagas) bajaron el arranque a 91.301 ciclos.
+Después, las mejoras de la [FRAM](m33-storage.md#ráfagas) bajaron el arranque a 31.482 ciclos.
 
 NexoOS ya no modifica su propio código. Atom no cambia: no calcula direcciones.
 
