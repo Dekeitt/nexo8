@@ -110,12 +110,12 @@ Por eso sustituir un archivo necesita sitio para los dos a la vez.
 - Cada byte de una entrada alterado, datos alterados, FRAM ausente y FRAM con contenido al azar.
 - En el SoC simulado: consola, pantalla y los 32 KiB de la FRAM iguales que en el emulador. La serpiente se carga, se guarda, se reinicia la máquina, se juega con `run` y deja su récord.
 
-| Serpiente, 1.095 B | Ciclos | A 12,56 MHz |
-|---|---:|---:|
-| `store` | 1.306.429 | 104 ms |
-| `run NOMBRE`, hasta la primera instrucción | 644.630 | 51 ms |
+| Serpiente, 1.063 B, en ciclos | Byte a byte | [Ráfagas](m33-storage.md#ráfagas) | Y un solo bucle de lectura | A 12,56 MHz |
+|---|---:|---:|---:|---:|
+| `store` | 1.262.777 | 275.535 | **222.345** | 18 ms |
+| `run NOMBRE`, hasta la primera instrucción | 611.570 | 153.036 | **91.301** | 7 ms |
 
-Casi todo el tiempo es el bus SPI a 1 MHz, que transfiere un byte por operación.
+Antes casi todo el tiempo era el bus SPI. Ahora es la CPU, sobre todo en calcular el CRC de cada byte.
 
 ## Límites
 

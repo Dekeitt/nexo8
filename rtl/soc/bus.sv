@@ -47,8 +47,9 @@ module nexo8_soc_bus #(
     wire fram_request = !rst && init_done && valid && addr == 16'hff0a;
     wire fram_ready;
     wire [7:0] fram_data;
-    nexo8_fram #(.HALF_PERIOD(6)) storage (
-        .clk(clk), .rst(rst || !init_done), .request(fram_request),
+    wire fram_seek = valid && wr && (addr == 16'hff08 || addr == 16'hff09);
+    nexo8_fram storage (
+        .clk(clk), .rst(rst || !init_done), .request(fram_request), .seek(fram_seek),
         .wr(wr), .address(fram_address), .wdata(wdata), .ready(fram_ready),
         .rdata(fram_data), .miso(fram_miso), .cs_n(fram_cs_n),
         .sck(fram_sck), .mosi(fram_mosi));
@@ -198,13 +199,16 @@ module nexo8_soc_bus #(
     end
 endmodule
 
-// Byte-at-a-time SPI FRAM master, mode 0/MSB first, 15-bit address.
-// Each bus write sends WREN (separate CS pulse), then WRITE/address/data.
-// A bus read sends READ/address/dummy. Bus ready only after CS is released.
-// No clock toggling while idle. At 12 MHz and HALF_PERIOD=6: SCK=1 MHz.
-module nexo8_fram #(parameter integer HALF_PERIOD=6)(
+// SPI FRAM master, mode 0/MSB first, 15-bit address. One command serves every byte at
+// consecutive addresses: after a read the next byte is fetched ahead, and a write is
+// accepted at once and sent while the CPU goes on. Any other access ends the burst, and so
+// does a pause, so CS is high and SCK still whenever the memory is not in use.
+// Each write burst is WREN (a separate CS pulse), then WRITE/address/data.
+// At 12.56 MHz and HALF_PERIOD=2: SCK=3.1 MHz, of the 25 that the FM25V02A takes.
+module nexo8_fram #(parameter integer HALF_PERIOD=2, PAUSE_BITS=8)(
     input wire clk, rst, request, wr,
-    input wire [14:0] address,
+    input wire seek,             // the address is changing
+    input wire [14:0] address,   // advances when a request is accepted
     input wire [7:0] wdata,
     output wire ready,
     output logic [7:0] rdata,
@@ -213,51 +217,77 @@ module nexo8_fram #(parameter integer HALF_PERIOD=6)(
     output wire mosi
 );
     localparam integer CW = (HALF_PERIOD > 1) ? $clog2(HALF_PERIOD) : 1;
-    localparam [2:0] IDLE=0, SHIFT=1, GAP=2, DONE=3;
-    logic [2:0] state;
+    localparam [1:0] IDLE=0, SHIFT=1, OPEN=2, GAP=3; // OPEN: between bytes, CS low
+    logic [1:0] state;
     logic [CW-1:0] div;
-    logic [5:0] remaining;
+    logic [4:0] remaining;
     logic [31:0] tx_shift;
-    logic enable_phase;
-    assign mosi = tx_shift[31];
-    assign ready = state == DONE;
+    logic [PAUSE_BITS-1:0] pause;
+    logic enable_phase;          // sending WREN; the write waits in tx_shift
+    logic writing;               // kind of the burst
+    logic held;                  // rdata is the byte at `address`
+    logic closing;               // this burst takes no more bytes
+    wire tick = div == HALF_PERIOD-1;
+    wire differs = seek || request && !ready && wr != writing;
+    assign mosi = enable_phase ? remaining == 5'd2 || remaining == 5'd1 : tx_shift[31];
+    assign ready = wr ? state == IDLE || state == OPEN && writing && !enable_phase && !closing
+                      : held;
     always_ff @(posedge clk) begin
         if (rst) begin
-            state <= IDLE; cs_n <= 1; sck <= 0; div <= 0;
+            state <= IDLE; cs_n <= 1; sck <= 0; div <= 0; pause <= 0;
             rdata <= 0; tx_shift <= 0; remaining <= 0; enable_phase <= 0;
-        end else case (state)
-            IDLE: if (request) begin
-                enable_phase <= wr;
-                tx_shift <= wr ? 32'h06000000 : {8'h03,1'b0,address,8'h00};
-                remaining <= wr ? 6'd7 : 6'd31;
-                rdata <= 0; cs_n <= 0; div <= 0; state <= SHIFT;
-            end
-            SHIFT: if (div == HALF_PERIOD-1) begin
-                div <= 0;
-                if (!sck) begin
-                    sck <= 1;
-                    rdata <= {rdata[6:0],miso};
-                end else begin
-                    sck <= 0;
-                    if (remaining == 0) begin
-                        cs_n <= 1; state <= GAP;
-                    end else begin
-                        remaining <= remaining-1'b1;
-                        tx_shift <= {tx_shift[30:0],1'b0};
+            writing <= 0; held <= 0; closing <= 0;
+        end else begin
+            div <= tick ? '0 : div+1'b1;
+            if (differs) closing <= 1;
+            if (seek || request && ready) held <= 0;
+            case (state)
+                IDLE: begin
+                    closing <= 0;
+                    div <= 0;
+                    if (request && (wr || !held)) begin
+                        writing <= wr; enable_phase <= wr;
+                        tx_shift <= {7'b0000001,!wr,1'b0,address,wdata};
+                        remaining <= wr ? 5'd7 : 5'd31;
+                        cs_n <= 0; state <= SHIFT;
                     end
                 end
-            end else div <= div+1'b1;
-            GAP: if (div == HALF_PERIOD-1) begin
-                div <= 0;
-                if (enable_phase) begin
-                    enable_phase <= 0;
-                    tx_shift <= {8'h02,1'b0,address,wdata};
-                    remaining <= 6'd31;
-                    cs_n <= 0; state <= SHIFT;
-                end else state <= DONE;
-            end else div <= div+1'b1;
-            DONE: state <= IDLE;
-            default: state <= IDLE;
-        endcase
+                SHIFT:
+                    // A byte being read ahead can be dropped; one being written cannot.
+                    if (!sck && !writing && (closing || differs)) begin
+                        cs_n <= 1; div <= 0; state <= GAP;
+                    end else if (tick) begin
+                        if (!sck) begin
+                            sck <= 1;
+                            if (!writing) rdata <= {rdata[6:0],miso};
+                        end else begin
+                            sck <= 0;
+                            remaining <= remaining-1'b1;
+                            if (!enable_phase) tx_shift <= {tx_shift[30:0],1'b0};
+                            if (remaining == 0) begin
+                                held <= !writing && !closing && !seek;
+                                pause <= 0; state <= OPEN;
+                            end
+                        end
+                    end
+                OPEN: begin
+                    pause <= pause+1'b1;
+                    div <= 0;
+                    if (!closing && !differs && !enable_phase && request && ready) begin
+                        tx_shift[31:24] <= wdata; remaining <= 5'd7;
+                        state <= SHIFT;
+                    end else if (closing || differs || enable_phase || &pause) begin
+                        cs_n <= 1; state <= GAP;
+                    end
+                end
+                GAP: if (tick) begin
+                    state <= IDLE;
+                    if (enable_phase) begin
+                        enable_phase <= 0; remaining <= 5'd31;
+                        cs_n <= 0; state <= SHIFT;
+                    end
+                end
+            endcase
+        end
     end
 endmodule

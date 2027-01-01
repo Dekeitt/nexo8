@@ -14,15 +14,35 @@ El dispatcher se llama en getc y en yield; comprueba el evento sticky del timer,
 
 ## Interfaz de almacenamiento
 
-Un controlador byte-a-byte inactivo entre solicitudes, sin memoria interna de almacenamiento, conecta un dispositivo SPI FRAM externo compatible con protocolo READ=03, WRITE=02 y WREN=06 (modo 0, dirección de 15 bits en dos bytes, MSB primero). Objetivo provisional: FM25V02A, 32 KiB, 3.3 V; comprobar referencia y revisión reales. No se sobrescribe la flash de configuración. Conexión en el Pmod 2 desde M4 (antes Pmod 1A, que ahora ocupa el vídeo): [PCF de referencia](https://github.com/YosysHQ/icestorm/blob/main/examples/icebreaker/icebreaker.pcf). [Hoja de datos FM25V02A](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf).
+Un controlador sin memoria interna de almacenamiento conecta un dispositivo SPI FRAM externo compatible con protocolo READ=03, WRITE=02 y WREN=06 (modo 0, dirección de 15 bits en dos bytes, MSB primero). Objetivo provisional: FM25V02A, 32 KiB, 3.3 V; comprobar referencia y revisión reales. No se sobrescribe la flash de configuración. Conexión en el Pmod 2 desde M4 (antes Pmod 1A, que ahora ocupa el vídeo): [PCF de referencia](https://github.com/YosysHQ/icestorm/blob/main/examples/icebreaker/icebreaker.pcf). [Hoja de datos FM25V02A](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf).
 
 | Registro | Contrato |
 |---|---|
 | FF08 | Parte baja de dirección, R/W |
 | FF09 | Parte alta, R/W; bit 7 ignorado |
-| FF0A | Dato, R/W; espera hasta fin de transacción; auto-incremento módulo 32768 |
+| FF0A | Dato, R/W; una lectura espera al dato, una escritura solo si la anterior no ha salido; auto-incremento módulo 32768 |
 
-CS se libera entre WREN y WRITE y después de cada operación; SCK solo con trabajo, divisor 6 por semiperiodo, nominal 1 MHz a 12 MHz de CPU. No hay polling del firmware. No hay DMA ni transferencia en ráfagas: cada dato requiere una transacción. No hay enumeración del dispositivo, identificación JEDEC, protección contra accesos de código no confiable ni garantía eléctrica. Un dispositivo ausente con MISO alto deja bancos inválidos y las escrituras devuelven ERR storage por verificación. Si se desconecta durante una actualización no se puede certificar qué ocurrió. No se expone el resto de la FRAM como un sistema de archivos arbitrario.
+CS se libera entre WREN y WRITE y al acabar cada [ráfaga](#ráfagas); SCK solo con trabajo, a 3,1 MHz. No hay polling del firmware. No hay DMA. No hay enumeración del dispositivo, identificación JEDEC, protección contra accesos de código no confiable ni garantía eléctrica. Un dispositivo ausente con MISO alto deja bancos inválidos y las escrituras devuelven ERR storage por verificación. Si se desconecta durante una actualización no se puede certificar qué ocurrió. No se expone el resto de la FRAM como un sistema de archivos arbitrario.
+
+## Ráfagas
+
+2027-01-01. Antes, cada byte repetía la orden y la dirección: 32 bits para leer 8, y 40 para escribirlos. La [hoja de datos](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf) permite seguir con CS bajo, así que los accesos seguidos comparten una orden. **Los programas no cambian.**
+
+- **Lectura:** tras entregar un byte se pide el siguiente, mientras la CPU trabaja con el anterior.
+- **Escritura:** la CPU sigue en cuanto la deja pedida. El orden se conserva, y una lectura posterior espera a que termine; por eso una comprobación lee de verdad lo escrito.
+- **Fin:** cambiar FF08 o FF09, pasar de leer a escribir o al revés, o 256 ciclos sin pedir nada. En reposo, CS está alto y el reloj parado.
+- **Reloj:** de 1 a 3,1 MHz. El chip admite 25 o más. Con 32 ciclos por byte, la CPU ya no espera, así que subirlo más no aporta nada.
+- **CS:** sube al menos un ciclo, 80 ns, después de que baje el reloj. Antes subía a la vez, y el chip pide 10 ns.
+
+| | Ciclos de CPU en espera |
+|---|---:|
+| Primer byte de una lectura | unos 130, antes unos 390 |
+| Los siguientes, si pasan 32 ciclos entre uno y otro | 0 |
+| Escritura | 0 si la anterior ya ha salido |
+
+Cuesta 134 puertas, el 1,9 % del sistema, y unas 30 celdas de la iCEBreaker. El reloj máximo estimado sigue en unos 20 MHz. Ver [tiempos con archivos](nexofs.md#comprobado).
+
+`rtl/soc/tb_fram.sv` comprueba la orden única, la vuelta de 7FFF a 0, el reposo, un corte por reset, cada cambio de dirección en cada instante de un byte, y 10.000 accesos al azar contra un modelo que también vigila los márgenes de CS. 14 errores introducidos a propósito en el controlador, los 14 detectados. Sin probar con una FRAM real.
 
 ## NexoFS v0
 
