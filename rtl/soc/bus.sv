@@ -53,7 +53,7 @@ module nexo8_soc_bus #(
         .wr(wr), .address(fram_address), .wdata(wdata), .ready(fram_ready),
         .rdata(fram_data), .miso(fram_miso), .cs_n(fram_cs_n),
         .sck(fram_sck), .mosi(fram_mosi));
-    // CRC-16/CCITT-FALSE of the bytes read and written at FF0A, in any order.
+    // CRC-16/CCITT-FALSE of the bytes read and written at FF0A, and written at FF0D.
     logic [15:0] fram_crc;
     wire [7:0] crc_first = fram_crc[15:8] ^ (wr ? wdata : fram_data);
     wire [7:0] crc_byte = crc_first ^ (crc_first >> 4);
@@ -61,8 +61,8 @@ module nexo8_soc_bus #(
         if (rst || !init_done) begin
             fram_address <= 0; fram_crc <= 16'hffff;
         end else if (valid && ready && !error) begin
-            if (addr == 16'hff0a) begin
-                fram_address <= fram_address + 15'd1;
+            if (addr == 16'hff0a) fram_address <= fram_address + 15'd1;
+            if (addr == 16'hff0a || addr == 16'hff0d) begin
                 fram_crc <= {fram_crc[7:0],8'b0} ^ {crc_byte[3:0],12'b0} ^ {3'b0,crc_byte,5'b0} ^ {8'b0,crc_byte};
             end
             else if (wr && addr == 16'hff0b) fram_crc[7:0] <= wdata;
@@ -94,12 +94,20 @@ module nexo8_soc_bus #(
         .clk(clk), .en(rom_en), .addr(rom_addr), .q(rom_q));
     nexo8_ram #(.USE_SPRAM(USE_SPRAM)) ram (
         .clk(clk), .en(ram_en), .addr(ram_addr), .we(ram_we), .d(ram_d), .q(ram_q));
-    nexo8_uart_tx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) uart (
-        .clk(clk), .rst(rst || !init_done), .start(tx_start),
+    // Clocks per bit of the serial port, less one. Programs may change it.
+    localparam integer UART_DIV = (CLK_HZ + BAUD/2) / BAUD;
+    initial if (UART_DIV > 256) $fatal(1, "BAUD is too low for this clock");
+    logic [7:0] uart_last;
+    always_ff @(posedge clk) begin
+        if (rst || !init_done) uart_last <= 8'(UART_DIV-1);
+        else if (valid && ready && wr && addr == 16'hff0e) uart_last <= wdata;
+    end
+    nexo8_uart_tx uart (
+        .last(uart_last), .clk(clk), .rst(rst || !init_done), .start(tx_start),
         .data(wdata), .tx(uart_tx), .busy(uart_busy));
 
-    nexo8_uart_rx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) receiver (
-        .clk(clk), .rst(rst || !init_done), .rx(uart_rx), .pop(rx_pop),
+    nexo8_uart_rx receiver (
+        .last(uart_last), .clk(clk), .rst(rst || !init_done), .rx(uart_rx), .pop(rx_pop),
         .clear_errors(rx_clear), .flush(rx_flush), .available(rx_available),
         .data(rx_data), .framing(framing), .overrun(overrun));
     nexo8_timer #(.CLK_HZ(CLK_HZ)) timer (
@@ -156,7 +164,8 @@ module nexo8_soc_bus #(
                     if (wr) begin
                         error = !(addr == 16'hff03 || addr == 16'hff06 ||
                                   addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09 ||
-                                  addr == 16'hff0b || addr == 16'hff0c);
+                                  addr == 16'hff0b || addr == 16'hff0c ||
+                                  addr == 16'hff0d || addr == 16'hff0e);
                         rx_clear = addr == 16'hff03 && wdata[0];
                         rx_flush = addr == 16'hff03 && wdata[1];
                         mask_write = addr == 16'hff06;
@@ -165,7 +174,7 @@ module nexo8_soc_bus #(
                         error = !(addr == UART_STATUS || addr == 16'hff02 ||
                                   addr == 16'hff04 || addr == 16'hff05 ||
                                   addr == 16'hff06 || addr == 16'hff07 || addr == 16'hff08 || addr == 16'hff09 ||
-                                  addr == 16'hff0b || addr == 16'hff0c);
+                                  addr == 16'hff0b || addr == 16'hff0c || addr == 16'hff0e);
                         rx_pop = addr == 16'hff02;
                         timer_capture = addr == 16'hff04;
                     end
@@ -194,6 +203,7 @@ module nexo8_soc_bus #(
         4'd10: io_data = fram_data;
         4'd11: io_data = fram_crc[7:0];
         4'd12: io_data = fram_crc[15:8];
+        4'd14: io_data = uart_last;
         default: io_data = 8'h00;
     endcase
 

@@ -14,6 +14,8 @@
   JMP file_delete ; 0024
 .compact           ; the vectors above are 3 bytes each, the rest may take short forms
 boot:
+  LDA uart_last
+  STA slow_rate
   CALL cls
   CALL fs_mount
   LDX banner - text1
@@ -173,6 +175,18 @@ commands:
   .ascii "loadw"
   .byte 0
   .word do_load
+  .byte 5
+  .ascii "loadc"
+  .byte 0
+  .word do_loadc
+  .byte 4
+  .ascii "fast"
+  .byte 0
+  .word do_fast
+  .byte 4
+  .ascii "slow"
+  .byte 0
+  .word do_slow
   .byte 3
   .ascii "run"
   .byte 0
@@ -316,10 +330,159 @@ load_low:
   STA 0x2021
   ORM left1
   JNZ load_loop
+loaded:
   LDI 1
   STA 0x2023
   LDX loaded_text - text1
   CALL print1
+  JMP prompt
+; `loadc`: length in two bytes, low first, the application and the CRC of it all, high
+; byte first. No echo: the sender does not wait for anything, and the CRC tells. Other
+; tasks are held, because the port only keeps 16 bytes. A pause of 0.2 s ends it.
+do_loadc:
+  LDI 0
+  STA 0x2023
+  LDI 1
+  STA busy
+  LDI 3
+  STA 0xff06           ; either a byte or a tick ends WFE
+  LDX ready_text - text1
+  CALL print1
+  CALL crc_start
+  CALL rx_since
+  CALL rx_byte
+  JNC loadc_failed
+  STA app0
+  CALL rx_byte
+  JNC loadc_failed
+  STA app1
+  ORM app0
+  JZ loadc_length
+  CALL app_room
+  LDA app1
+  CMPM temp
+  JNC loadc_fits
+  JNZ loadc_length
+  LDA app0
+  JNZ loadc_length
+loadc_fits:
+  CALL store_reset
+loadc_page:            ; X goes to 256, or to what is left in the last page
+  CALL rx_since
+  LDA store1
+  SUB 0x21
+  CMPM app1
+  JZ loadc_last
+  LDI 0
+  JMP loadc_limit
+loadc_last:
+  LDA app0
+  JZ loadc_end
+loadc_limit:
+  STA limit
+  LDX 0
+loadc_byte:
+  LDA 0xff01
+  AND 14
+  CMP 2
+  JNZ loadc_wait
+  LDA 0xff02
+  STAPX store
+  LDAPX store          ; what the RAM holds is what counts
+  STA crc_data
+  INX
+  TXA
+  CMPM limit
+  JNZ loadc_byte
+  LDA limit
+  JNZ loadc_end
+  CALL store_page
+  JMP loadc_page
+loadc_wait:
+  CALL rx_wait
+  JC loadc_byte
+loadc_failed:
+  CALL rx_quiet
+  JMP rx_error
+loadc_end:
+  CALL rx_byte
+  JNC loadc_failed
+  CALL rx_byte
+  JNC loadc_failed
+  LDA crc0             ; 0 after its own CRC
+  ORM crc1
+  JZ loaded
+  JMP loadc_failed
+loadc_length:
+  CALL rx_quiet
+  JMP bad_load
+rx_byte:               ; A = next byte, in the CRC too, and C=1. C=0 if there is none
+  LDA 0xff01
+  AND 14
+  CMP 2
+  JZ rx_take
+  CALL rx_wait
+  JC rx_byte
+  RET
+rx_take:
+  LDA 0xff02
+  STA crc_data
+  CMP 0
+  RET
+rx_since:              ; the pause is measured from here
+  LDA 0xff04
+  STA since
+  RET
+; With the status in A: sleep until something happens. C=0 after an error or a long pause.
+rx_wait:
+  CMP 1
+  JC rx_gone
+  LDI 2
+  STA 0xff07
+  WFE
+  LDA 0xff04
+  SUBM since
+  STA temp
+  LDI 199
+  CMPM temp            ; C=1 up to 199 ms
+  RET
+rx_gone:
+  LDI 0
+  CMP 1
+  RET
+rx_quiet:              ; drop what is still coming, until 0.1 s without any
+  CALL rx_since
+  LDI 3
+  STA 0xff03
+rx_quiet_look:
+  LDA 0xff01
+  AND 14
+  JNZ rx_quiet
+  LDI 2
+  STA 0xff07
+  WFE
+  LDA 0xff04
+  SUBM since
+  CMP 100
+  JNC rx_quiet_look
+  RET
+; The speed of the port: `fast` is 8 clocks per bit, 1.57 Mbaud at 12.56 MHz. The answer
+; goes at the old speed, and the prompt at the new one.
+do_fast:
+  LDI 7
+  JMP set_rate
+do_slow:
+  LDA slow_rate
+set_rate:
+  PUSH
+  LDX saved_text - text1
+  CALL print1
+rate_wait:
+  LDA 0xff01
+  AND 1
+  JZ rate_wait
+  POP
+  STA uart_last
   JMP prompt
 store_reset:
   LDI 0
@@ -571,9 +734,9 @@ print2:
   JNZ print2_loop
   RET
 help_text:
-  .ascii "help info mem time cls halt\r\n"
+  .ascii "help info mem time cls fast slow halt\r\n"
   .ascii "ls | cat del FILE | save add FILE text\r\n"
-  .ascii "load loadw run | run store FILE\r\n"
+  .ascii "load loadw loadc run | run store FILE\r\n"
   .ascii "ps | bg FILE | kill 1-3\r\n"
   .byte 0
 text0:
@@ -649,6 +812,8 @@ current = 0x2025
 here = 0x2027          ; slot being used
 found = 0x2028         ; slot of the file named in the line, 255 if none
 spare = 0x2029         ; a free slot, 255 if none
+slow_rate = 0x202a      ; the serial speed after a reset
+since = 0x202b         ; when a wait for the serial port began
 temp = 0x202d
 index = 0x202e         ; X, while it does something else
 text_at = 0x202f       ; where the text after the name starts
@@ -700,6 +865,8 @@ fram_hi = 0xff09
 ; CRC-16/CCITT-FALSE of every byte that goes through fram_io, either way.
 crc0 = 0xff0b
 crc1 = 0xff0c
+crc_data = 0xff0d       ; a byte written here only goes into the CRC
+uart_last = 0xff0e      ; clocks per bit of the serial port, less one
 fram_io = 0xff0a
 
 ; Tasks take turns: each runs until it calls yield, sleep or getc. Preserves X.

@@ -48,7 +48,7 @@ Cuesta 134 puertas, el 1,9 % del sistema, y unas 30 celdas de la iCEBreaker. El 
 
 ## CRC en el circuito
 
-2027-01-01. Cada byte leído o escrito en FF0A entra también en un CRC-16/CCITT-FALSE, sin ciclos de más. Un programa escribe FF en FF0B y FF0C, pasa los datos y lee ahí el resultado. Cambiar la dirección no lo altera, así que un archivo repartido en varios bloques da un solo CRC; para continuar uno, se escribe el valor guardado.
+2027-01-01. Cada byte leído o escrito en FF0A entra también en un CRC-16/CCITT-FALSE, sin ciclos de más. Un programa escribe FF en FF0B y FF0C, pasa los datos y lee ahí el resultado. Cambiar la dirección no lo altera, así que un archivo repartido en varios bloques da un solo CRC; para continuar uno, se escribe el valor guardado. Un byte escrito en FF0D solo entra en el CRC: lo usa la [carga por el cable](serial-load.md).
 
 NexoOS lo usa en todos los archivos. El formato del disco no cambia.
 

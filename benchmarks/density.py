@@ -2,8 +2,8 @@
 
 Three programs: Atom (firmware/atom.asm), NexoOS (os/nexoos.asm) in the session of
 tests/os_integration.py, and Snake (os/apps/snake.asm) in the game of
-tests/apps_integration.py, without the monitor that loads it. The first table is measured: the same source, executed. All
-but the last row of a program run versions read from Git, so a full clone is needed. The second table prices encodings on ISA v0.2 without executing them. On this core one byte
+tests/apps_integration.py, without the monitor that loads it. The first table is measured: the same source, executed. NexoOS
+and Snake are read from Git, so a full clone is needed. The second table prices encodings on ISA v0.2 without executing them. On this core one byte
 fetched or one access is one cycle, so cycles exclude memory waits and the UART.
 """
 from collections import Counter
@@ -25,6 +25,7 @@ from tools.play import APP_ORIGIN, APP_SIZE, Player
 GAME = play(3)[0]
 BEFORE = "34b0cdb"  # the last version whose programs changed their own code to reach an address
 POINTERS = "c44f65c"  # the same programs with pointers, and no other change
+FRAM = "820df28"  # the same, with the CRC and the bursts of the FRAM controller
 DATA = {"LDA", "STA", "ADDM", "SUBM", "ANDM", "ORM", "XORM", "CMPM", "ADCM"}
 
 
@@ -114,13 +115,13 @@ def main():
     def old(commit):
         return {name: subprocess.run(["git", "show", f"{commit}:{path}"], cwd=ROOT, text=True, check=True,
                                      capture_output=True).stdout for name, path in paths.items()}
-    sources, pointers = old(BEFORE), old(POINTERS)
+    sources, pointers, fram = old(BEFORE), old(POINTERS), old(FRAM)
     old, routines = lower(sources["Atom"])
     versions = [("Atom", "v0.1", old)] + [(name, isa, text) for name, source in sources.items()
                                           for isa, text in (("v0.2", v02(source)), ("v0.3", source),
                                                             ("v0.5", pointers[name]),
-                                                            ("now", (ROOT / paths[name]).read_text()))
-                                          if name != "Atom" or isa < "v0.5" and isa != "now"]  # no addresses to compute
+                                                            ("fram", fram[name]))
+                                          if name != "Atom" or isa < "v0.5" and isa != "fram"]  # no addresses to compute
     results, outputs, before = {}, {}, {}
     print("Measured (Atom on the W65C02: 498 B with its data)")
     print(f"{'program':8}{'ISA':6}{'code B':>7}{'instructions':>14}{'cycles':>9}{'code':>8}{'cycles':>8}")

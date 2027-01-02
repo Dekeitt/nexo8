@@ -4,6 +4,7 @@ import unittest
 
 from emulator.nexo8 import CPU
 from emulator.nexo8_os import MonitorBus, PROMPT
+from tools.upload_app import load_command as checked_load
 from tests.test_storage import ROM, disk, files, load_command, session
 from tools.assemble import assemble, assemble_with_labels
 from tools.play import assemble_app
@@ -206,8 +207,12 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(m.type(b"bg p1"), "ERR full\r\n")
         self.assertEqual(m.listed(), ([["1", "3000", "p14"], ["2", "2E00", "p1"], ["3", "2C00", "p1"]], 0xB00))
         self.assertIn("LOADED", m.type(load_command(b"\x36" * 0xB00)))
+        self.assertIn("LOADED", m.type(checked_load(b"\x36" * 0xB00)))
         for size in (0xB01, 0xC00):  # refused before any of its bytes
             self.assertIn("ERR length", m.type(b"loadw\r" + size.to_bytes(2, "little")))
+            self.assertNotIn("ERR", m.type(b"loadc\r" + size.to_bytes(2, "little")))
+            m.tick(101)  # the rest may still be coming
+            self.assertTrue(m.bus.output.endswith(b"ERR length\r\n" + PROMPT))
         # An application that ends before the task is kept, and `run` checks the same limit.
         m = Machine(programs, {"fits": ("P", b"\x36" * 0xF00), "over": ("P", b"\x36" * 0xF01)})
         m.type(b"run fits")

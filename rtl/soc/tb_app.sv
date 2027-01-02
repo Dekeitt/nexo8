@@ -1,22 +1,21 @@
 `timescale 1ns/1ps
-// An application sent through the serial pin with `loadw`, stored in the FRAM, run by its
-// name after a reset, and played. The baud
-// rate is raised to 16 clocks per bit, and a frame ends every time the CPU has slept
+// An application sent through the serial pin as tools/upload_app.py does, stored in the
+// FRAM, run by its name after a reset, and played. A frame ends every time the CPU has slept
 // for a while: the real one would take 210,000 clocks. Prints the final screen.
 module tb_app #(
     parameter ROM_FILE="", APP_FILE="", KEYS_FILE="", parameter USE_SPRAM=0, APP_LEN=1, FRAMES=1
 );
-    localparam DIV=16;
+    integer DIV=104; // clocks per bit, until `fast`
     logic clk=0, rst=1, rx=1;
     always #5 clk=~clk;
     wire tx, busy, halted, faulted, sck, cs, mosi, miso;
-    nexo8_soc #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM), .BAUD(750_000)) dut(
+    nexo8_soc #(.ROM_FILE(ROM_FILE), .USE_SPRAM(USE_SPRAM)) dut(
         .clk(clk), .rst(rst), .uart_rx(rx), .uart_tx(tx), .uart_busy(busy), .init_done(),
         .halted(halted), .faulted(faulted), .fault_code(), .retire_valid(),
         .fram_cs_n(cs), .fram_sck(sck), .fram_mosi(mosi), .fram_miso(miso));
     tb_fram_model media(.cs_n(cs), .sck(sck), .mosi(mosi), .miso(miso));
 
-    logic [7:0] app [0:APP_LEN-1], keys [0:FRAMES-1], received, last_byte;
+    logic [7:0] app [0:APP_LEN+1], keys [0:FRAMES-1], received, last_byte;
     logic [47:0] tail=0;
     integer echoed=0, cycles=0, asleep=0, awake=0, i, since, step_cycles=0, worst=0, second=0;
     always @(posedge clk) begin
@@ -45,8 +44,14 @@ module tb_app #(
             end
         end
     endtask
+    task automatic speed(input integer div);
+        begin send(13,0); wait(tail[31:0]==32'h4f4b0d0a); DIV=div; repeat(3000) @(negedge clk); tail=0; send(13,0); prompt; end
+    endtask
     task automatic text(input string s);
         for(integer j=0;j<s.len();j=j+1) send(s[j],1);
+    endtask
+    task automatic at_once(input string s); // as the uploader does: the FIFO must be enough
+        for(integer j=0;j<s.len();j=j+1) send(s[j],0);
     endtask
     task automatic prompt;
         begin wait(tail==48'h6e65786f3e20); repeat(200) @(negedge clk); end
@@ -67,14 +72,16 @@ module tb_app #(
     initial begin
         $readmemh(APP_FILE,app); $readmemh(KEYS_FILE,keys);
         repeat(5) @(negedge clk); rst=0;
-        prompt; text("loadw"); send(13,0); wait(tail[39:0]==40'h4144590d0a); // READY
-        repeat(200) @(negedge clk);
+        prompt; text("fast"); speed(8);
+        text("loadc"); send(13,0); wait(tail[39:0]==40'h4144590d0a); // READY
         since=cycles;
-        send(APP_LEN%256,1); send(APP_LEN/256,1);
-        for(i=0;i<APP_LEN;i=i+1) send(app[i],1);
+        send(APP_LEN%256,0); send(APP_LEN/256,0);
+        for(i=0;i<APP_LEN+2;i=i+1) send(app[i],0);
+        prompt;
         $display("LOAD %0d",cycles-since);
-        prompt; text("store app"); send(13,0); since=cycles;
+        at_once("store app"); send(13,0); since=cycles;
         prompt; $display("STORE %0d",cycles-since);
+        text("slow"); speed(104);
         rst=1; tail=0; repeat(5) @(negedge clk); rst=0;
         prompt; text("run app"); send(13,0); since=cycles;
         wait(dut.cpu.pc==16'h2100); $display("RUN %0d",cycles-since);
