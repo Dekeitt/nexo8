@@ -110,12 +110,12 @@ Por eso sustituir un archivo necesita sitio para los dos a la vez.
 - Cada byte de una entrada alterado, datos alterados, FRAM ausente y FRAM con contenido al azar.
 - En el SoC simulado: consola, pantalla y los 32 KiB de la FRAM iguales que en el emulador. La serpiente se carga, se guarda, se reinicia la máquina, se juega con `run` y deja su récord.
 
-| Serpiente, 1.063 B, en ciclos | Byte a byte | [Ráfagas](m33-storage.md#ráfagas) | [CRC en el circuito](m33-storage.md#crc-en-el-circuito) | Y bus a 6,3 MHz | A 12,56 MHz |
-|---|---:|---:|---:|---:|---:|
-| `store` | 1.262.777 | 222.345 | 123.625 | **102.881** | 8 ms |
-| `run NOMBRE`, hasta la primera instrucción | 611.570 | 91.301 | 49.274 | **31.482** | 2,5 ms |
+| Serpiente, 1.063 B, en ciclos | Byte a byte | [Ráfagas](m33-storage.md#ráfagas) | [CRC en el circuito](m33-storage.md#crc-en-el-circuito) | Y bus a 6,3 MHz | Guardar por bloques | A 12,56 MHz |
+|---|---:|---:|---:|---:|---:|---:|
+| `store` | 1.262.777 | 222.345 | 123.625 | 102.881 | **60.097** | 4,8 ms |
+| `run NOMBRE`, hasta la primera instrucción | 611.570 | 91.301 | 49.274 | **31.482** | 32.605 | 2,6 ms |
 
-Al principio casi todo el tiempo era el bus SPI, y después el CRC. Ahora es el bucle de la CPU que copia cada byte.
+Al principio casi todo el tiempo era el bus SPI, y después el CRC. Ahora es el bucle de la CPU que copia cada byte. Al guardar, las cuentas del tamaño se hacen una vez por bloque, no por byte; después se lee todo otra vez para comprobarlo.
 
 ## Límites
 

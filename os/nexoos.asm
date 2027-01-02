@@ -844,7 +844,7 @@ store = 0x2042         ; pointer used to load and copy
 store1 = 0x2043
 name = 0x2044          ; pointer to the name of the file sought
 name1 = 0x2045
-limit = 0x2046
+limit = 0x2046         ; X when a loop ends
 dry = 0x2047
 node = 0x2048          ; directory entry, 51 bytes
 base = 0x207b          ; page of the task being loaded, its size in pages and number
@@ -1555,31 +1555,57 @@ put_start:
   LDX 0
 put_loop:
   LDA node + 15
-  JNZ put_byte
+  JNZ put_room
   CALL fs_block        ; at the start of a block
   JNC put_full
+put_room:              ; what goes now: the rest of the block or of the file. 0 is 256
+  LDI 0
+  SUBM node + 15
+  STA limit
+  LDA left1
+  JNZ put_part
+  LDA limit
+  JZ put_rest
+  LDA left0
+  CMPM limit
+  JC put_part
+put_rest:
+  LDA left0
+  STA limit
+put_part:
+  LDA node + 15
+  ADDM limit
+  STA node + 15
+  JNZ put_left
+  LDA node + 16        ; the block is full
+  ADD 1
+  STA node + 16
+put_left:
+  LDA limit
+  JZ put_page
+  LDA left0
+  SUBM limit
+  STA left0
+  JC put_end
+put_page:
+  LDA left1
+  SUB 1
+  STA left1
+put_end:
+  TXA
+  ADDM limit
+  STA limit            ; X when it ends
 put_byte:
   LDAPX store
   STA fram_io
   INX
-  JNZ put_count
+  JNZ put_next
   CALL store_page
-put_count:
-  LDA node + 15
-  ADD 1
-  STA node + 15
-  LDA node + 16
-  ADC 0
-  STA node + 16
+put_next:
+  TXA
+  CMPM limit
+  JNZ put_byte
   LDA left0
-  JNZ put_low
-  LDA left1
-  SUB 1
-  STA left1
-put_low:
-  LDA left0
-  SUB 1
-  STA left0
   ORM left1
   JNZ put_loop
   LDA crc1
